@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createMockPluginBackendApi } from '@valley/plugin-testkit'
 import type { PluginBackendApi } from '@valley/plugin-sdk'
 import type { PluginFetchRequest } from '@valley/plugin-sdk/pluginNetwork'
-import { localImagePath, register } from '../src/backend/index'
+import { GRANT_IDLE_MS, localImagePath, register } from '../src/backend/index'
 import { decodeBase64, tmdbQuery } from '../src/backend/tmdb'
 
 const V3 = '0123456789abcdef0123456789abcdef'
@@ -105,5 +105,28 @@ describe('TMDB requests', () => {
     expect(await mock.invoke('local.image', { path: 'lib/Show/poster.jpg' })).toEqual({ base64: b64('IMG'), mime: 'image/jpeg' })
     expect(await mock.invoke('local.image', { path: 'lib/missing.png' })).toBeNull()
     for (const bad of ['../x.jpg', '/abs.jpg', '.valley/x.jpg', 'a/b.md']) expect(() => localImagePath(bad)).toThrow()
+  })
+})
+
+describe('realm grant', () => {
+  it('is closed after a quiet spell so the backend can sleep', async () => {
+    vi.useFakeTimers()
+    try {
+      const closed: string[] = []
+      const storage: Partial<PluginBackendApi['storage']> = {
+        open: async (input) => ({ handle: 'grant', path: '/realm', kind: 'directory', mode: input.mode }),
+        close: async (handle) => { closed.push(handle) },
+        stat: async () => ({ name: 'p.jpg', kind: 'file', size: 3, mtimeMs: 1 }),
+        readBytes: async () => ({ base64: 'SU1H', nextOffset: 3, done: true })
+      }
+      const mock = createMockPluginBackendApi({ manifest: { id: 'cinema' }, overrides: { storage } as never })
+      register(mock.api)
+      await mock.invoke('local.image', { path: 'lib/p.jpg' })
+      expect(closed).toEqual([])
+      await vi.advanceTimersByTimeAsync(GRANT_IDLE_MS + 10)
+      expect(closed).toEqual(['grant'])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

@@ -145,6 +145,7 @@ export const CSS = `
 .cn-empty h2 { margin:0; color:var(--title-color); font-size:17px; font-weight:650; }
 .cn-empty p { margin:0; color:var(--text-secondary); line-height:1.5; }
 .cn-empty-icon { width:40px; height:40px; color:var(--text-tertiary); }
+.cn-actions { display:flex; gap:8px; }
 .cn-empty-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin-top:6px; }
 
 /* ---- Title page ---- */

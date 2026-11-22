@@ -362,7 +362,7 @@ export function Page({ instanceId: rawInstance, navigation }: MainWorkspaceViewP
   const scroller = React.useRef<HTMLDivElement>(null)
   const routeKey = JSON.stringify(route)
   const label = routeLabel(route, store.settings.libraryMode)
-  const title = route.page === 'title' ? detailTitle : label.title
+  const title = route.page === 'title' ? detailTitle : route.page === 'local' ? store.library.byKey.get(route.key)?.title ?? label.title : label.title
 
   React.useEffect(() => { store.navigation.focus(instanceId) })
   React.useEffect(() => {

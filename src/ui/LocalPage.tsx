@@ -68,7 +68,7 @@ export function LocalPage({ itemKey, instanceId }: { itemKey: string; instanceId
           </div>
           <p className="cn-muted">{match ? uiText('local.identifiedAs', { title: match.title, year: match.year }) : uiText('local.identifyHint')}</p>
           {store.credential !== 'ok' ? (
-            <div className="cn-empty-actions"><Button onClick={() => api.workspace.openOwnSettings()}>{uiText('credential.open')}</Button></div>
+            <div className="cn-actions"><Button onClick={() => api.workspace.openOwnSettings()}>{uiText('credential.open')}</Button></div>
           ) : (
             <>
               <div className="cn-identify-search">

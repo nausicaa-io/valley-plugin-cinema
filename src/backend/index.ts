@@ -2,6 +2,8 @@ import type { PluginBackendApi } from '@valley/plugin-sdk'
 import { Tmdb } from './tmdb'
 
 export const LOCAL_IMAGE_MAX_BYTES = 4 * 1024 * 1024
+/** The realm grant is closed after this long without a poster read, so the backend can sleep (22 Nov). */
+export const GRANT_IDLE_MS = 30_000
 
 const refused = (code: string, message: string): Error => Object.assign(new Error(message), { code, outcome: 'not-applied' as const, retryable: false })
 
@@ -30,7 +32,19 @@ const MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', pn
 export function register(api: PluginBackendApi): () => void {
   const tmdb = new Tmdb(api)
   let grant: Promise<string> | null = null
+  let idle: ReturnType<typeof setTimeout> | null = null
+  const release = (): void => {
+    if (idle) { clearTimeout(idle); idle = null }
+    const pending = grant
+    grant = null
+    void pending?.then((handle) => api.storage.close(handle)).catch(() => {})
+  }
+  const touch = (): void => {
+    if (idle) clearTimeout(idle)
+    idle = setTimeout(release, GRANT_IDLE_MS)
+  }
   const root = (): Promise<string> => {
+    touch()
     grant ??= api.storage.open({ area: 'realm', path: '', kind: 'directory', mode: 'read' }).then((opened) => opened.handle)
       .catch((error: unknown) => { grant = null; throw error })
     return grant
@@ -69,8 +83,6 @@ export function register(api: PluginBackendApi): () => void {
   return () => {
     for (const off of offs) off()
     tmdb.forget()
-    const pending = grant
-    grant = null
-    void pending?.then((handle) => api.storage.close(handle)).catch(() => {})
+    release()
   }
 }
