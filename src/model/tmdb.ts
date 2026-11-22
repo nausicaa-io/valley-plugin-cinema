@@ -28,8 +28,49 @@ export interface SeasonInfo {
   airDate: string
 }
 
+export interface CrewMember {
+  id: number
+  name: string
+  job: string
+  department: string
+  profile: string | null
+}
+
+export interface Provider {
+  id: number
+  name: string
+  logo: string | null
+  kind: 'stream' | 'rent' | 'buy'
+}
+
+export interface Review {
+  id: string
+  author: string
+  rating: number | null
+  date: string
+  content: string
+  url: string
+}
+
 export interface TitleDetail extends TitleCard {
   originalTitle: string
+  originalLanguage: string
+  releaseDate: string
+  lastAirDate: string
+  voteCount: number
+  budget: number | null
+  revenue: number | null
+  episodeCount: number | null
+  homepage: string
+  imdbId: string
+  countries: string[]
+  languages: string[]
+  companies: string[]
+  networks: string[]
+  keywords: string[]
+  crew: CrewMember[]
+  providers: Provider[]
+  providersLink: string
   tagline: string
   runtime: number | null
   genres: Array<{ id: number; name: string }>
@@ -68,6 +109,8 @@ const obj = (value: unknown): Raw => (value && typeof value === 'object' && !Arr
 const arr = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
 const str = (value: unknown): string => (typeof value === 'string' ? value : '')
 const num = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)
+const httpUrl = (value: unknown): string => (typeof value === 'string' && /^https:\/\/[^\s]+$/.test(value) ? value : '')
+const names = (value: unknown, key = 'name'): string[] => arr(value).map((item) => str(obj(item)[key])).filter(Boolean)
 const image = (value: unknown): string | null => (typeof value === 'string' && /^\/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|svg)$/.test(value) ? value : null)
 
 export function toCard(value: unknown, media?: Media): TitleCard | null {
@@ -142,7 +185,7 @@ export function toDetail(value: unknown, media: Media, region: string): TitleDet
   const card = toCard(raw, media)
   if (!card) return null
   const credits = obj(raw.credits)
-  const cast = arr(credits.cast).slice(0, 20).flatMap((item) => {
+  const cast = arr(credits.cast).slice(0, 80).flatMap((item) => {
     const person = obj(item)
     const id = num(person.id)
     const name = str(person.name)
@@ -153,8 +196,43 @@ export function toDetail(value: unknown, media: Media, region: string): TitleDet
     : arr(credits.crew).map(obj).filter((person) => person.job === 'Director').map((person) => str(person.name)).filter(Boolean)
   const runtime = media === 'movie' ? num(raw.runtime) : num(arr(raw.episode_run_time)[0])
   const similarSource = arr(obj(raw.recommendations).results).length ? raw.recommendations : raw.similar
+  const crew = arr(credits.crew).slice(0, 200).flatMap((item) => {
+    const person = obj(item)
+    const id = num(person.id)
+    const name = str(person.name)
+    return id !== null && name ? [{ id, name, job: str(person.job), department: str(person.department), profile: image(person.profile_path) }] : []
+  })
+  const watch = obj(obj(obj(raw['watch/providers']).results)[region])
+  const providers: Provider[] = []
+  for (const [field, kind] of [['flatrate', 'stream'], ['rent', 'rent'], ['buy', 'buy']] as const) {
+    for (const item of arr(watch[field])) {
+      const entry = obj(item)
+      const id = num(entry.provider_id)
+      const name = str(entry.provider_name)
+      if (id !== null && name && !providers.some((known) => known.id === id && known.kind === kind)) providers.push({ id, name, logo: image(entry.logo_path), kind })
+    }
+  }
+  const keywordSource = obj(raw.keywords)
+  const money = (value: unknown): number | null => { const amount = num(value); return amount && amount > 0 ? amount : null }
   return {
     ...card,
+    originalLanguage: str(raw.original_language),
+    releaseDate: str(media === 'movie' ? raw.release_date : raw.first_air_date),
+    lastAirDate: media === 'tv' ? str(raw.last_air_date) : '',
+    voteCount: num(raw.vote_count) ?? 0,
+    budget: media === 'movie' ? money(raw.budget) : null,
+    revenue: media === 'movie' ? money(raw.revenue) : null,
+    episodeCount: media === 'tv' ? num(raw.number_of_episodes) : null,
+    homepage: httpUrl(raw.homepage),
+    imdbId: /^tt\d{5,10}$/.test(str(raw.imdb_id) || str(obj(raw.external_ids).imdb_id)) ? (str(raw.imdb_id) || str(obj(raw.external_ids).imdb_id)) : '',
+    countries: names(raw.production_countries),
+    languages: names(raw.spoken_languages, 'english_name'),
+    companies: names(raw.production_companies).slice(0, 6),
+    networks: names(raw.networks).slice(0, 6),
+    keywords: names(media === 'movie' ? keywordSource.keywords : keywordSource.results).slice(0, 24),
+    crew,
+    providers,
+    providersLink: httpUrl(watch.link),
     genreIds: arr(raw.genres).map((genre) => num(obj(genre).id)).filter((id): id is number => id !== null),
     originalTitle: str(media === 'movie' ? raw.original_title : raw.original_name),
     tagline: str(raw.tagline),
@@ -192,6 +270,24 @@ export function toEpisodes(value: unknown): Episode[] {
       runtime: num(episode.runtime)
     }]
   })
+}
+
+/** The one title request both the page and the sidebar make, so they share one answer. */
+export function detailQuery(media: Media): { append_to_response: string } {
+  return { append_to_response: `credits,recommendations,similar,videos,keywords,external_ids,watch/providers,${media === 'movie' ? 'release_dates' : 'content_ratings'}` }
+}
+
+export function toReviews(value: unknown): Page<Review> {
+  const raw = obj(value)
+  const results = arr(raw.results).map(obj).flatMap((review) => {
+    const id = str(review.id)
+    const content = str(review.content).trim()
+    if (!id || !content) return []
+    const details = obj(review.author_details)
+    const rating = num(details.rating)
+    return [{ id, author: str(review.author) || str(details.username), rating: rating !== null && rating >= 0 && rating <= 10 ? rating : null, date: str(review.created_at).slice(0, 10), content: content.slice(0, 20000), url: httpUrl(review.url) }]
+  })
+  return { page: num(raw.page) ?? 1, totalPages: num(raw.total_pages) ?? 1, results }
 }
 
 /** TMDB's language tag for a Valley interface language. */

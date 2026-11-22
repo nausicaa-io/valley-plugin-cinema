@@ -25,7 +25,7 @@ const PATHS = [
   /^discover\/(?:movie|tv)$/,
   /^genre\/(?:movie|tv)\/list$/,
   /^(?:movie|tv)\/\d{1,9}$/,
-  /^(?:movie|tv)\/\d{1,9}\/(?:recommendations|similar)$/,
+  /^(?:movie|tv)\/\d{1,9}\/(?:recommendations|similar|reviews)$/,
   /^tv\/\d{1,9}\/season\/\d{1,3}$/,
   /^search\/(?:multi|movie|tv)$/
 ]

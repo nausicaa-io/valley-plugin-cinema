@@ -3,10 +3,10 @@ import { React, api } from '../runtime'
 import { plural, uiText } from '../localization'
 import { useImage } from '../data/images'
 import { episodeFile, type LocalItem } from '../model/library'
-import { toDetail, toEpisodes, type Episode, type Media, type Person, type TitleDetail } from '../model/tmdb'
+import { detailQuery, toDetail, toEpisodes, type Episode, type Media, type Person, type TitleDetail } from '../model/tmdb'
 import { isNewTab, useAsync, useStore } from './hooks'
 import { Attribution, Button, Empty, Hero, ListButton, LoadingCards, PosterCard, Rating, Shelf, fileLabel, playFile } from './parts'
-import { Check, Folder, Play, Question } from './icons'
+import { Check, Film, Folder, Play, Question } from './icons'
 
 export function formatRuntime(minutes: number | null): string {
   if (!minutes) return ''
@@ -108,9 +108,8 @@ function LocalFiles({ item }: { item: LocalItem }): ReactElement {
 export function TitlePage({ media, id, onTitle }: { media: Media; id: number; onTitle: (title: string) => void }): ReactElement {
   const store = useStore()
   const region = store.settings.region
-  const append = `credits,recommendations,similar,videos,${media === 'movie' ? 'release_dates' : 'content_ratings'}`
   const detail = useAsync(store.credential === 'ok' ? `${media}/${id}|${region}` : null, async () => {
-    const value = toDetail(await store.tmdb.get(`${media}/${id}`, { append_to_response: append }), media, region)
+    const value = toDetail(await store.tmdb.get(`${media}/${id}`, detailQuery(media)), media, region)
     if (!value) throw Object.assign(new Error('Not a title'), { code: 'NOT_FOUND' })
     return value
   })
@@ -150,6 +149,7 @@ export function TitlePage({ media, id, onTitle }: { media: Media; id: number; on
           <>
             {firstFile && <Button primary icon={<Play />} onClick={(event) => playFile(firstFile, event)}>{media === 'tv' ? uiText('title.playEpisode', { name: fileLabel(firstFile) }) : uiText('title.play')}</Button>}
             <ListButton title={value} />
+            {value.trailer && <Button icon={<Film />} onClick={(event) => void api.files.openExternalUrl(`https://www.youtube.com/watch?v=${value.trailer}`, event.metaKey || event.ctrlKey ? { newTab: true } : undefined)}>{uiText('properties.trailer')}</Button>}
           </>
         )}
       />
@@ -162,7 +162,7 @@ export function TitlePage({ media, id, onTitle }: { media: Media; id: number; on
         {local && media === 'movie' && <LocalFiles item={local} />}
         {media === 'tv' && <Seasons detail={value} local={local} />}
         {local && media === 'tv' && <LocalFiles item={local} />}
-        <Shelf title={uiText('title.cast')} empty={!value.cast.length}>{value.cast.map((person) => <PersonCard key={`${person.id}:${person.role}`} person={person} />)}</Shelf>
+        <Shelf title={uiText('title.cast')} empty={!value.cast.length}>{value.cast.slice(0, 20).map((person) => <PersonCard key={`${person.id}:${person.role}`} person={person} />)}</Shelf>
         <Shelf title={uiText('title.similar')} empty={!value.similar.length}>{value.similar.map((card) => <PosterCard key={`${card.media}:${card.id}`} title={card} />)}</Shelf>
         <Attribution />
       </div>

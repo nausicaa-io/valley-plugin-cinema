@@ -29,10 +29,11 @@ describe('package declarations', () => {
     expect(config.permissions.storage).toEqual({ realm: true })
     expect(config.permissions.cache.namespaces.map((entry: { id: string }) => entry.id)).toEqual(['api', 'images'])
     expect(config.runtime).toEqual({ ui: 'runtime/index.js', backend: 'runtime/backend.js' })
+    expect(config.provides).toEqual([{ id: 'metadataPanel.segment', kind: 'extension', version: '1.0.0' }])
     expect(config.indexState).toBe('scoped')
     expect(code).not.toMatch(/window\.valley|indexEntries|api\.drivers\b/)
     // The credential and every request stay in the backend.
-    expect(uiCode).not.toMatch(/api\.network|credentials\.|themoviedb\.org/)
+    expect(uiCode).not.toMatch(/api\.network|credentials\.|api\.themoviedb\.org|image\.tmdb\.org/)
   })
 
   it('registers the declared views and commands, and releases them', async () => {
@@ -52,7 +53,13 @@ describe('package declarations', () => {
 
   it('declares every preference with the defaults the code uses', () => {
     const fields = config.settingsSchema.fields as Array<{ key: string; default: unknown; labelKey: string; descriptionKey: string }>
-    const defaults = Object.fromEntries(fields.map((field) => [field.key, field.default]))
+    const defaults = Object.fromEntries(fields.filter((field) => field.key !== 'tabRoutes').map((field) => [field.key, field.default]))
+    // Only JSON-schema keywords Valley's manifest validator accepts (maxProperties made 1.1.0 an invalid install, 22 Nov).
+    const ALLOWED = new Set(['type', 'enum', 'minimum', 'maximum', 'minLength', 'maxLength', 'items', 'maxItems', 'properties', 'required', 'additionalProperties', 'anyOf'])
+    const keywords = (schema: Record<string, unknown>): string[] => Object.entries(schema).flatMap(([key, value]) => [key, ...(key === 'properties' && value && typeof value === 'object' ? Object.values(value as Record<string, Record<string, unknown>>).flatMap(keywords) : key === 'items' && value && typeof value === 'object' ? keywords(value as Record<string, unknown>) : [])])
+    for (const field of config.settingsSchema.fields as Array<{ key: string; schema?: Record<string, unknown> }>) for (const keyword of field.schema ? keywords(field.schema) : []) expect(ALLOWED.has(keyword), `${field.key}: ${keyword}`).toBe(true)
+    // tabRoutes is view state (each tab's page), kept beside the preferences.
+    expect(fields.map((field) => field.key)).toContain('tabRoutes')
     expect(Object.keys(defaults).sort()).toEqual(Object.keys(DEFAULT_SETTINGS).sort())
     expect(normalizeSettings(defaults)).toEqual(DEFAULT_SETTINGS)
     expect(normalizeSettings({})).toEqual(DEFAULT_SETTINGS)
@@ -88,7 +95,9 @@ describe('locale catalogs', () => {
       ...[...HOME_SHELVES, ...BROWSE_SHELVES.movie, ...BROWSE_SHELVES.tv].map((shelf) => shelf.label),
       ...['all', 'movie', 'tv', 'unmatched'].map((filter) => `library.${filter}`),
       ...['UNAUTHORIZED', 'NOT_FOUND', 'NO_CREDENTIAL'].map((code) => `error.${code}`),
-      ...['invalid', 'rejected', 'network'].map((reason) => `settings.key.${reason}`)
+      ...['invalid', 'rejected', 'network'].map((reason) => `settings.key.${reason}`),
+      ...['stream', 'rent', 'buy'].map((kind) => `properties.provider.${kind}`),
+      ...['Directing', 'Writing', 'Production', 'Camera', 'Editing', 'Sound', 'Art', 'CostumeMakeUp', 'VisualEffects', 'Crew', 'Lighting'].map((department) => `properties.department.${department}`)
     ]
     for (const key of [...literal, ...plurals, ...templated]) expect(catalogs.en[key], key).toBeTruthy()
   })

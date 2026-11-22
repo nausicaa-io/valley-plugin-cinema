@@ -5,12 +5,13 @@ import { titleKey, toSaved, toggleListed, type CinemaState, type Match, type Sav
 import { normalizeSettings, type CinemaSettings, type LibraryMode } from '../model/settings'
 import { createPersistence, type Persistence } from './persistence'
 import { createTmdbClient, type TmdbClient } from './tmdbClient'
-import { MAIN_INSTANCE, Navigator, type Route } from './navigation'
+import { MAIN_INSTANCE, Navigator, TAB_ROUTES_MAX, normalizeTabRoutes, sameRoute, type Route } from './navigation'
 
 export type CredentialState = 'checking' | 'absent' | 'ok' | 'unreadable'
 export type IndexStatus = 'loading' | 'ready' | 'error'
 
 const MATCH_PARALLEL = 3
+const ROUTES_SAVE_DELAY_MS = 600
 
 /**
  * Everything one Cinema session knows: settings, the TMDB credential state,
@@ -35,15 +36,16 @@ export class CinemaStore {
   private matchQueue: LocalItem[] = []
   private matchActive = 0
   private disposed = false
+  private routesTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(readonly api: ValleyPluginApi) {
     this.persistence = createPersistence(api)
     this.tmdb = createTmdbClient(api)
-    this.navigation = new Navigator()
+    this.navigation = new Navigator(normalizeTabRoutes((api.settings.get() as Record<string, unknown>).tabRoutes))
     this.settings = normalizeSettings(api.settings.get())
     this.offs.push(
       this.persistence.subscribe(() => { this.bump(); this.queueMatches() }),
-      this.navigation.subscribe(() => this.bump()),
+      this.navigation.subscribe(() => { this.bump(); this.scheduleRoutesSave() }),
       api.settings.subscribe(() => {
         const previous = this.settings
         this.settings = normalizeSettings(api.settings.get())
@@ -103,6 +105,20 @@ export class CinemaStore {
     }
     this.offObserver = observer.subscribe(read)
     read()
+  }
+
+  /** Saves each open tab's page so a restored tab reopens where it was (22 Nov). */
+  private scheduleRoutesSave(): void {
+    if (this.routesTimer) clearTimeout(this.routesTimer)
+    this.routesTimer = setTimeout(() => { this.routesTimer = null; this.saveRoutes() }, ROUTES_SAVE_DELAY_MS)
+  }
+
+  saveRoutes(): void {
+    const open = new Set([MAIN_INSTANCE, ...this.api.workspace.getOpenMainTabs()])
+    const next = Object.fromEntries(Object.entries(this.navigation.routes()).filter(([instanceId]) => open.has(instanceId)).slice(0, TAB_ROUTES_MAX))
+    const saved = normalizeTabRoutes((this.api.settings.get() as Record<string, unknown>).tabRoutes)
+    const same = Object.keys(next).length === Object.keys(saved).length && Object.entries(next).every(([id, route]) => saved[id] && sameRoute(saved[id], route))
+    if (!same) void this.api.settings.set('tabRoutes', next).catch(() => {})
   }
 
   setMode(mode: LibraryMode): void {
@@ -203,6 +219,7 @@ export class CinemaStore {
   }
 
   async dispose(): Promise<void> {
+    if (this.routesTimer) { clearTimeout(this.routesTimer); this.routesTimer = null; this.saveRoutes() }
     this.disposed = true
     for (const off of this.offs.splice(0)) off()
     this.offObserver?.()

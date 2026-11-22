@@ -14,6 +14,13 @@
   },
   "panelCommand": "show",
   "settingsView": "cinema.settings",
+  "provides": [
+    {
+      "id": "metadataPanel.segment",
+      "kind": "extension",
+      "version": "1.0.0"
+    }
+  ],
   "settingsSchema": {
     "fields": [
       {
@@ -59,6 +66,19 @@
         "default": false,
         "description": "Show titles TMDB marks as adult in search results.",
         "descriptionKey": "settings.includeAdult.description"
+      },
+      {
+        "key": "tabRoutes",
+        "label": "Open pages",
+        "labelKey": "settings.tabRoutes.title",
+        "type": "custom",
+        "settingsVisible": false,
+        "default": null,
+        "description": "The page each Cinema tab shows, so a restored tab reopens there.",
+        "descriptionKey": "settings.tabRoutes.description",
+        "schema": {
+          "type": "object"
+        }
       }
     ]
   },
