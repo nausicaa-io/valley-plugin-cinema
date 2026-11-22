@@ -78,6 +78,8 @@ export interface TitleDetail extends TitleCard {
   status: string
   cast: Person[]
   creators: string[]
+  /** Creators of a series with their TMDB ids, for links. */
+  creatorPeople: Array<{ id: number; name: string }>
   similar: TitleCard[]
   seasons: SeasonInfo[]
   trailer: string | null
@@ -242,6 +244,7 @@ export function toDetail(value: unknown, media: Media, region: string): TitleDet
     status: str(raw.status),
     cast,
     creators: [...new Set(creators)].slice(0, 4),
+    creatorPeople: media === 'tv' ? arr(raw.created_by).map(obj).flatMap((person) => { const id = num(person.id); const name = str(person.name); return id !== null && name ? [{ id, name }] : [] }) : [],
     similar: toPage(similarSource, media).results.slice(0, 20),
     seasons: media === 'tv'
       ? arr(raw.seasons).map(obj).flatMap((season) => {
@@ -315,4 +318,141 @@ export function bestMatch(results: readonly TitleCard[], title: string, year: nu
   let best = results[0]
   for (const card of results) if (score(card) > score(best)) best = card
   return year !== null && best.year && Math.abs(Number(best.year) - year) > 1 && score(best) < 3 ? null : best
+}
+
+/** One title a person worked on, with every role they had in it. */
+export interface PersonCredit extends TitleCard {
+  roles: string[]
+  department: 'Acting' | string
+  date: string
+  votes: number
+}
+
+export interface PersonDetail {
+  id: number
+  name: string
+  biography: string
+  birthday: string
+  deathday: string
+  placeOfBirth: string
+  knownFor: string
+  profile: string | null
+  alsoKnownAs: string[]
+  homepage: string
+  imdbId: string
+  acting: PersonCredit[]
+  crew: PersonCredit[]
+}
+
+export function personQuery(): { append_to_response: string } {
+  return { append_to_response: 'combined_credits,external_ids' }
+}
+
+function personCredits(items: unknown[], role: 'character' | 'job'): PersonCredit[] {
+  const byTitle = new Map<string, PersonCredit>()
+  for (const item of items) {
+    const raw = obj(item)
+    const card = toCard(raw)
+    if (!card) continue
+    const key = `${card.media}:${card.id}`
+    const label = str(raw[role]).trim()
+    const known = byTitle.get(key)
+    if (known) {
+      if (label && !known.roles.includes(label)) known.roles.push(label)
+      continue
+    }
+    byTitle.set(key, {
+      ...card,
+      roles: label ? [label] : [],
+      department: role === 'character' ? 'Acting' : str(raw.department) || 'Crew',
+      date: str(card.media === 'movie' ? raw.release_date : raw.first_air_date),
+      votes: num(raw.vote_count) ?? 0
+    })
+  }
+  // Newest first; titles without a date (announced) lead.
+  return [...byTitle.values()].sort((a, b) => (b.date || '9999').localeCompare(a.date || '9999'))
+}
+
+export function toPerson(value: unknown): PersonDetail | null {
+  const raw = obj(value)
+  const id = num(raw.id)
+  const name = str(raw.name)
+  if (id === null || !name) return null
+  const credits = obj(raw.combined_credits)
+  const imdb = str(raw.imdb_id) || str(obj(raw.external_ids).imdb_id)
+  return {
+    id,
+    name,
+    biography: str(raw.biography).trim().slice(0, 20000),
+    birthday: /^\d{4}-\d{2}-\d{2}$/.test(str(raw.birthday)) ? str(raw.birthday) : '',
+    deathday: /^\d{4}-\d{2}-\d{2}$/.test(str(raw.deathday)) ? str(raw.deathday) : '',
+    placeOfBirth: str(raw.place_of_birth),
+    knownFor: str(raw.known_for_department),
+    profile: image(raw.profile_path),
+    alsoKnownAs: arr(raw.also_known_as).map(str).filter(Boolean).slice(0, 6),
+    homepage: httpUrl(raw.homepage),
+    imdbId: /^nm\d{5,10}$/.test(imdb) ? imdb : '',
+    acting: personCredits(arr(credits.cast).slice(0, 600), 'character'),
+    crew: personCredits(arr(credits.crew).slice(0, 600), 'job')
+  }
+}
+
+/** The titles a person is best known for: their most-voted work in their own department, without talk shows and award broadcasts. */
+export function knownForCredits(person: PersonDetail, count = 16): PersonCredit[] {
+  const own = person.knownFor && person.knownFor !== 'Acting' ? person.crew.filter((credit) => credit.department === person.knownFor) : person.acting
+  const pool = own.length ? own : [...person.acting, ...person.crew]
+  const seen = new Set<string>()
+  return [...pool]
+    .filter((credit) => !(credit.media === 'tv' && credit.genreIds.some((genre) => genre === 10767 || genre === 10763)))
+    .sort((a, b) => b.votes - a.votes)
+    .filter((credit) => { const key = `${credit.media}:${credit.id}`; if (seen.has(key)) return false; seen.add(key); return true })
+    .slice(0, count)
+}
+
+/** Age in whole years at `until` (today when the person is alive). */
+export function ageOn(birthday: string, until: string): number | null {
+  if (!birthday || !until) return null
+  const [by, bm, bd] = birthday.split('-').map(Number)
+  const [uy, um, ud] = until.split('-').map(Number)
+  const age = uy - by - (um < bm || (um === bm && ud < bd) ? 1 : 0)
+  return age >= 0 && age < 130 ? age : null
+}
+
+export interface EpisodeDetail extends Episode {
+  showId: number
+  rating: number
+  voteCount: number
+  guestStars: Person[]
+  crew: CrewMember[]
+  stills: string[]
+  trailer: string | null
+}
+
+export function episodeQuery(): { append_to_response: string } {
+  return { append_to_response: 'credits,images,videos' }
+}
+
+export function toEpisodeDetail(value: unknown, showId: number): EpisodeDetail | null {
+  const raw = obj(value)
+  const [base] = toEpisodes({ season_number: raw.season_number, episodes: [raw] })
+  if (!base) return null
+  const credits = obj(raw.credits)
+  const people = (list: unknown[], role: 'character' | 'job'): Array<Person & { department: string }> => list.slice(0, 60).flatMap((item) => {
+    const person = obj(item)
+    const id = num(person.id)
+    const name = str(person.name)
+    return id !== null && name ? [{ id, name, role: str(person[role]), profile: image(person.profile_path), department: str(person.department) }] : []
+  })
+  const guests = people(arr(raw.guest_stars).length ? arr(raw.guest_stars) : arr(credits.guest_stars), 'character')
+  const crewSource = arr(raw.crew).length ? arr(raw.crew) : arr(credits.crew)
+  return {
+    ...base,
+    showId,
+    rating: Math.round((num(raw.vote_average) ?? 0) * 10) / 10,
+    voteCount: num(raw.vote_count) ?? 0,
+    guestStars: guests.map(({ id, name, role, profile }) => ({ id, name, role, profile })),
+    crew: people(crewSource, 'job').map(({ id, name, role, profile, department }) => ({ id, name, job: role, department, profile })),
+    stills: arr(obj(raw.images).stills).map((still) => image(obj(still).file_path)).filter((path): path is string => path !== null).slice(0, 12),
+    trailer: trailer(raw)
+  }
 }

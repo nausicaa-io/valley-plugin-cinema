@@ -7,7 +7,8 @@ import { initRuntime } from '../src/runtime'
 import { initLocalization } from '../src/localization'
 import { disposeStore, getStore } from '../src/data/store'
 import { detailQuery, toDetail, toReviews } from '../src/model/tmdb'
-import { crewByDepartment, departmentLabel, formatSize, loadReviews, registerProperties } from '../src/ui/Properties'
+import { crewByDepartment, loadReviews, registerProperties } from '../src/ui/Properties'
+import { departmentLabel, formatSize } from '../src/ui/format'
 
 const ROOT = '.archive/entertainment'
 const SINTEL = {

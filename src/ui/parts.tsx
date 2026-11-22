@@ -62,7 +62,7 @@ async function openTitleMenu(event: ReactMouseEvent, title: CardTitle, local: Lo
 }
 
 /** A poster card: art, then a quiet title and year below. */
-export function PosterCard({ title, wide = false }: { title: CardTitle; wide?: boolean }): ReactElement {
+export function PosterCard({ title, wide = false, subtitle }: { title: CardTitle; wide?: boolean; subtitle?: string }): ReactElement {
   const store = useStore()
   const local = store.localFor(title.media, title.id)
   const url = useImage(wide ? { tmdb: title.backdrop ?? title.poster, size: 'w780' } : { tmdb: title.poster, size: 'w342' })
@@ -87,7 +87,7 @@ export function PosterCard({ title, wide = false }: { title: CardTitle; wide?: b
         )}
       </span>
       <span className="cn-card-title">{title.title}</span>
-      <span className="cn-card-sub">{[title.year, title.media === 'tv' ? uiText('media.tv') : uiText('media.movie')].filter(Boolean).join(' · ')}</span>
+      <span className="cn-card-sub" title={subtitle}>{subtitle ?? [title.year, title.media === 'tv' ? uiText('media.tv') : uiText('media.movie')].filter(Boolean).join(' · ')}</span>
     </button>
   )
 }

@@ -10,7 +10,11 @@ import { Attribution, Button, Empty, Grid, Hero, ListButton, LoadingCards, Local
 import { BROWSE_SHELVES, HOME_SHELVES, genreSource, shelfById, type ShelfDefinition } from './shelves'
 import { TitlePage } from './TitlePage'
 import { LocalPage } from './LocalPage'
-import { Bookmark, Clapper, Film, Folder, Home, Play, Search, Settings, Tag, Tv, X } from './icons'
+import { PersonPage } from './PersonPage'
+import { EpisodePage } from './EpisodePage'
+import { TrailerOverlay } from './Trailer'
+import { episodeCode } from './format'
+import { Bookmark, Clapper, Film, Folder, Home, Play, Search, Settings, Tag, Tv, User, X } from './icons'
 
 const SEARCH_DELAY_MS = 300
 
@@ -28,6 +32,8 @@ function routeLabel(route: Route, mode: 'catalogue' | 'library'): { title: strin
     case 'library': return { title: uiText(`library.${route.filter}`), icon: <Folder /> }
     case 'local': return { title: uiText('mode.library'), icon: <Folder /> }
     case 'title': return { title: '', icon: route.media === 'tv' ? <Tv /> : <Film /> }
+    case 'person': return { title: '', icon: <User /> }
+    case 'episode': return { title: '', icon: <Tv /> }
   }
 }
 
@@ -349,7 +355,19 @@ function RouteView({ route, instanceId, onTitle }: { route: Route; instanceId: s
     case 'library': return <LibraryPage filter={route.filter} />
     case 'local': return <LocalPage itemKey={route.key} instanceId={instanceId} />
     case 'title': return <TitlePage media={route.media} id={route.id} onTitle={onTitle} />
+    case 'person': return <PersonPage id={route.id} onTitle={onTitle} />
+    case 'episode': return <EpisodePage showId={route.id} season={route.season} episode={route.episode} onTitle={onTitle} />
   }
+}
+
+/** A name for a title page before (or without) its TMDB answer: the library match or the watchlist entry. */
+function knownTitle(store: ReturnType<typeof useStore>, route: Route): string {
+  if (route.page !== 'title' && route.page !== 'episode') return ''
+  const media = route.page === 'title' ? route.media : 'tv'
+  const local = store.localFor(media, route.id)
+  const name = (local && store.match(local)?.title) || store.state.myList.find((entry) => entry.media === media && entry.id === route.id)?.title || ''
+  if (route.page === 'episode') return `${name ? `${name} · ` : ''}${episodeCode(route.season, route.episode)}`
+  return name || (media === 'tv' ? uiText('media.tv') : uiText('media.movie'))
 }
 
 /** The Cinema page in a main workspace tab: one header row, then the route's page. */
@@ -362,7 +380,7 @@ export function Page({ instanceId: rawInstance, navigation }: MainWorkspaceViewP
   const scroller = React.useRef<HTMLDivElement>(null)
   const routeKey = JSON.stringify(route)
   const label = routeLabel(route, store.settings.libraryMode)
-  const title = route.page === 'title' ? detailTitle : route.page === 'local' ? store.library.byKey.get(route.key)?.title ?? label.title : label.title
+  const title = route.page === 'title' || route.page === 'person' || route.page === 'episode' ? detailTitle || knownTitle(store, route) : route.page === 'local' ? store.library.byKey.get(route.key)?.title ?? label.title : label.title
 
   React.useEffect(() => { store.navigation.focus(instanceId) })
   React.useEffect(() => {
@@ -377,7 +395,8 @@ export function Page({ instanceId: rawInstance, navigation }: MainWorkspaceViewP
   React.useEffect(() => { if (title) api.workspace.setMainTabTitle(title, rawInstance) }, [title, rawInstance])
   React.useEffect(() => {
     if (scroller.current) scroller.current.scrollTop = 0
-    if (route.page !== 'title') setDetailTitle('')
+    setDetailTitle('')
+    store.closeTrailer()
     if (route.page !== 'search') setQuery('')
   }, [routeKey])
 
@@ -409,6 +428,7 @@ export function Page({ instanceId: rawInstance, navigation }: MainWorkspaceViewP
       <div className="cn-scroll" ref={scroller}>
         <RouteView key={routeKey} route={route} instanceId={instanceId} onTitle={setDetailTitle} />
       </div>
+      <TrailerOverlay instanceId={instanceId} />
     </div>
   )
 }

@@ -4,11 +4,12 @@ import { React, api } from '../runtime'
 import { plural, uiText } from '../localization'
 import { useImage } from '../data/images'
 import { MAIN_INSTANCE, type Route } from '../data/navigation'
-import { detailQuery, toDetail, toReviews, type CrewMember, type Media, type Provider, type Review, type TitleDetail } from '../model/tmdb'
-import type { LocalItem } from '../model/library'
+import { ageOn, detailQuery, episodeQuery, knownForCredits, personQuery, toDetail, toEpisodeDetail, toPerson, toReviews, type CrewMember, type Media, type PersonCredit, type Provider, type Review, type TitleDetail } from '../model/tmdb'
+import { episodeFile, type LocalItem } from '../model/library'
 import { useAsync, useStore, type Async } from './hooks'
 import { fileLabel, playFile } from './parts'
 import { formatRuntime } from './TitlePage'
+import { departmentLabel, episodeCode, formatDate, formatMoney, formatNumber, formatSize, languageName } from './format'
 import { External, Play, Star } from './icons'
 
 const svgIcon = (body: string): string => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`)}`
@@ -18,13 +19,8 @@ export const SEGMENT_ICONS = {
   reviews: svgIcon('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/>')
 } as const
 
-const CREW_ORDER = ['Directing', 'Writing', 'Production', 'Camera', 'Editing', 'Sound', 'Art', 'Costume & Make-Up', 'Visual Effects', 'Crew', 'Lighting']
+const CREW_ORDER = ['Creator', 'Directing', 'Writing', 'Production', 'Camera', 'Editing', 'Sound', 'Art', 'Costume & Make-Up', 'Visual Effects', 'Crew', 'Lighting']
 const REVIEW_LINES_FOLDED = 8
-const departmentKey = (department: string): string => `properties.department.${department.replace(/[^A-Za-z]/g, '')}`
-/** TMDB's department names are English; the known ones are translated, others shown as TMDB names them. */
-export function departmentLabel(department: string): string {
-  return CREW_ORDER.includes(department) ? uiText(departmentKey(department)) : department
-}
 
 /** The route of the Cinema tab Properties describes. */
 function useRoute(context: MetadataPanelSegmentContext): Route {
@@ -34,6 +30,7 @@ function useRoute(context: MetadataPanelSegmentContext): Route {
 
 function titleOf(route: Route, store: ReturnType<typeof useStore>): { media: Media; id: number } | null {
   if (route.page === 'title') return { media: route.media, id: route.id }
+  if (route.page === 'episode') return { media: 'tv', id: route.id }
   if (route.page === 'local') {
     const item = store.library.byKey.get(route.key)
     const match = item ? store.match(item) : null
@@ -85,41 +82,10 @@ function Waiting({ state }: { state: Async<unknown> | null }): ReactElement | nu
   return null
 }
 
-function formatDate(iso: string): string {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return ''
-  try {
-    return new Intl.DateTimeFormat(api.ui.language(), { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`))
-  } catch {
-    return iso
-  }
-}
 
-function formatMoney(value: number | null): string {
-  if (!value) return ''
-  try {
-    return new Intl.NumberFormat(api.ui.language(), { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value)
-  } catch {
-    return `$${value}`
-  }
-}
 
-function formatNumber(value: number): string {
-  try { return new Intl.NumberFormat(api.ui.language()).format(value) } catch { return String(value) }
-}
 
-export function formatSize(bytes: number): string {
-  if (!bytes) return ''
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let value = bytes
-  let unit = 0
-  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++ }
-  return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`
-}
 
-function languageName(code: string): string {
-  if (!code) return ''
-  try { return new Intl.DisplayNames([api.ui.language()], { type: 'language' }).of(code) ?? code } catch { return code }
-}
 
 function openUrl(url: string, event?: { metaKey: boolean; ctrlKey: boolean }): void {
   void api.files.openExternalUrl(url, event && (event.metaKey || event.ctrlKey) ? { newTab: true } : undefined)
@@ -226,9 +192,94 @@ function LibrarySummary(): ReactElement {
   )
 }
 
-function DetailsSegment(context: MetadataPanelSegmentContext): ReactElement {
+function PersonDetails({ id }: { id: number }): ReactElement {
   const store = useStore()
+  const person = useAsync(store.credential === 'ok' ? `person/${id}` : null, async () => {
+    const value = toPerson(await store.tmdb.get(`person/${id}`, personQuery()))
+    if (!value) throw Object.assign(new Error('Not a person'), { code: 'NOT_FOUND' })
+    return value
+  })
+  const portrait = useImage(person.status === 'ready' ? { tmdb: person.value.profile, size: 'w342' } : null)
+  if (store.credential !== 'ok') return <Frame><Waiting state={null} /></Frame>
+  if (person.status !== 'ready') return <Frame><Waiting state={person} /></Frame>
+  const value = person.value
+  const today = new Date().toISOString().slice(0, 10)
+  const age = ageOn(value.birthday, value.deathday || today)
+  const departments = [...new Set(value.crew.map((credit) => credit.department))]
+  return (
+    <Frame>
+      <div className="cn-props-header">
+        <span className="cn-props-poster">{portrait ? <img src={portrait} alt="" draggable={false} /> : null}</span>
+        <span className="cn-props-title"><strong>{value.name}</strong>{value.knownFor && <em>{departmentLabel(value.knownFor)}</em>}</span>
+      </div>
+      <Rows rows={[
+        [uiText('person.born'), value.birthday ? `${formatDate(value.birthday)}${!value.deathday && age !== null ? ` (${uiText('person.age', { age })})` : ''}` : ''],
+        [uiText('person.died'), value.deathday ? `${formatDate(value.deathday)}${age !== null ? ` (${uiText('person.age', { age })})` : ''}` : ''],
+        [uiText('person.placeOfBirth'), value.placeOfBirth],
+        [uiText('person.acting'), value.acting.length ? String(value.acting.length) : ''],
+        [uiText('person.crew'), value.crew.length ? String(value.crew.length) : ''],
+        [uiText('person.departments'), departments.map(departmentLabel).join(', ')],
+        [uiText('person.alsoKnownAs'), value.alsoKnownAs.join(', ')]
+      ]} />
+      <LinkRow links={[
+        ['TMDB', `https://www.themoviedb.org/person/${value.id}`],
+        ['IMDb', value.imdbId ? `https://www.imdb.com/name/${value.imdbId}/` : ''],
+        [uiText('properties.homepage'), value.homepage]
+      ]} />
+      <section className="cn-props-section">
+        <Heading>{uiText('person.knownForTitle')}</Heading>
+        {knownForCredits(value, 10).map((credit) => <CreditRow key={`${credit.media}:${credit.id}`} credit={credit} />)}
+      </section>
+    </Frame>
+  )
+}
+
+function EpisodeDetails({ showId, season, episode }: { showId: number; season: number; episode: number }): ReactElement {
+  const store = useStore()
+  const detail = useAsync(store.credential === 'ok' ? `tv/${showId}/season/${season}/episode/${episode}` : null, async () => {
+    const value = toEpisodeDetail(await store.tmdb.get(`tv/${showId}/season/${season}/episode/${episode}`, episodeQuery()), showId)
+    if (!value) throw Object.assign(new Error('Not an episode'), { code: 'NOT_FOUND' })
+    return value
+  })
+  const local = store.localFor('tv', showId)
+  const file = episodeFile(local, season, episode)
+  if (store.credential !== 'ok') return <Frame><Waiting state={null} /></Frame>
+  if (detail.status !== 'ready') return <Frame><Waiting state={detail} /></Frame>
+  const value = detail.value
+  const directors = value.crew.filter((person) => person.job === 'Director')
+  const writers = value.crew.filter((person) => person.department === 'Writing')
+  return (
+    <Frame>
+      <Heading>{episodeCode(season, episode)} · {value.name}</Heading>
+      <Rows rows={[
+        [uiText('properties.firstAired'), formatDate(value.airDate)],
+        [uiText('properties.runtime'), formatRuntime(value.runtime)],
+        [uiText('title.rating'), value.rating ? `${value.rating.toFixed(1)} ${uiText('properties.votes', { count: formatNumber(value.voteCount) })}` : ''],
+        [uiText('title.directedBy'), directors.map((person) => person.name).join(', ')],
+        [uiText('properties.writtenBy'), [...new Set(writers.map((person) => person.name))].join(', ')],
+        [uiText('episode.guestStars'), value.guestStars.length ? String(value.guestStars.length) : ''],
+        [uiText('properties.files'), file ? fileLabel(file) : '']
+      ]} />
+      {file && <button type="button" className="cn-props-link cn-props-trailer" onClick={(event) => playFile(file, event)}><Play />{uiText('title.play')}</button>}
+      {value.guestStars.length > 0 && (
+        <section className="cn-props-section">
+          <Heading>{uiText('episode.guestStars')}</Heading>
+          {value.guestStars.map((person) => <PersonRow key={`${person.id}:${person.role}`} id={person.id} name={person.name} role={person.role} profile={person.profile} />)}
+        </section>
+      )}
+    </Frame>
+  )
+}
+
+function DetailsSegment(context: MetadataPanelSegmentContext): ReactElement {
   const route = useRoute(context)
+  if (route.page === 'person') return <PersonDetails id={route.id} />
+  if (route.page === 'episode') return <EpisodeDetails showId={route.id} season={route.season} episode={route.episode} />
+  return <TitleDetails context={context} route={route} />
+}
+
+function TitleDetails({ context, route }: { context: MetadataPanelSegmentContext; route: Route }): ReactElement {
+  const store = useStore()
   const title = titleOf(route, store)
   const detail = useDetail(title)
   const local = title ? store.localFor(title.media, title.id) : route.page === 'local' ? store.library.byKey.get(route.key) : undefined
@@ -267,9 +318,9 @@ function DetailsSegment(context: MetadataPanelSegmentContext): ReactElement {
       <LinkRow links={[
         ['TMDB', `https://www.themoviedb.org/${value.media}/${value.id}`],
         ['IMDb', value.imdbId ? `https://www.imdb.com/title/${value.imdbId}/` : ''],
-        [uiText('properties.trailer'), value.trailer ? `https://www.youtube.com/watch?v=${value.trailer}` : ''],
         [uiText('properties.homepage'), value.homepage]
       ]} />
+      {value.trailer && <button type="button" className="cn-props-link cn-props-trailer" onClick={() => store.playTrailer(value.trailer!, value.title, context.tab?.instanceId ?? MAIN_INSTANCE)}><Play />{uiText('properties.playTrailer')}</button>}
       <Providers detail={value} />
       {value.keywords.length > 0 && (
         <section className="cn-props-section">
@@ -287,12 +338,28 @@ function Portrait({ path, name }: { path: string | null; name: string }): ReactE
   return <span className="cn-props-portrait">{url ? <img src={url} alt="" draggable={false} /> : name.slice(0, 1)}</span>
 }
 
-function PersonRow({ name, role, profile }: { name: string; role: string; profile: string | null }): ReactElement {
+/** A person in a list; a click opens their page in the Cinema tab (⌘-click: a new tab). */
+function PersonRow({ id, name, role, profile }: { id: number; name: string; role: string; profile: string | null }): ReactElement {
+  const store = useStore()
+  const open = (event: React.MouseEvent): void => store.go({ page: 'person', id }, { newTab: event.metaKey || event.ctrlKey || event.button === 1 })
   return (
-    <div className="cn-props-person">
+    <button type="button" className="cn-props-person" onClick={open} onAuxClick={(event) => { if (event.button === 1) open(event) }} title={name}>
       <Portrait path={profile} name={name} />
       <span className="cn-props-person-text"><span className="cn-props-person-name">{name}</span>{role && <span className="cn-props-person-role">{role}</span>}</span>
-    </div>
+    </button>
+  )
+}
+
+/** A title in a list (a person's work); a click opens it. */
+function CreditRow({ credit }: { credit: PersonCredit }): ReactElement {
+  const store = useStore()
+  const url = useImage({ tmdb: credit.poster, size: 'w92' })
+  const open = (event: React.MouseEvent): void => store.go({ page: 'title', media: credit.media, id: credit.id }, { newTab: event.metaKey || event.ctrlKey || event.button === 1 })
+  return (
+    <button type="button" className="cn-props-person" onClick={open} onAuxClick={(event) => { if (event.button === 1) open(event) }} title={credit.title}>
+      <span className="cn-props-thumb">{url ? <img src={url} alt="" draggable={false} /> : null}</span>
+      <span className="cn-props-person-text"><span className="cn-props-person-name">{credit.title}</span><span className="cn-props-person-role">{[credit.year, credit.roles.slice(0, 2).join(', ')].filter(Boolean).join(' · ')}</span></span>
+    </button>
   )
 }
 
@@ -321,12 +388,12 @@ function CastSegment(context: MetadataPanelSegmentContext): ReactElement {
   return (
     <Frame>
       <Heading>{uiText('title.cast')} <span className="cn-props-count">{cast.length}</span></Heading>
-      {cast.length ? shownCast.map((person) => <PersonRow key={`${person.id}:${person.role}`} name={person.name} role={person.role} profile={person.profile} />) : <Note>{uiText('properties.noCast')}</Note>}
+      {cast.length ? shownCast.map((person) => <PersonRow key={`${person.id}:${person.role}`} id={person.id} name={person.name} role={person.role} profile={person.profile} />) : <Note>{uiText('properties.noCast')}</Note>}
       {cast.length > shownCast.length && <button type="button" className="cn-props-more" onClick={() => setShowAll(true)}>{uiText('properties.showAllCast', { count: cast.length })}</button>}
       {crewByDepartment(crew).map((group) => (
         <section key={group.department} className="cn-props-section">
           <Heading>{departmentLabel(group.department)}</Heading>
-          {group.people.slice(0, 12).map((person) => <PersonRow key={person.id} name={person.name} role={person.jobs.join(', ')} profile={person.profile} />)}
+          {group.people.slice(0, 12).map((person) => <PersonRow key={person.id} id={person.id} name={person.name} role={person.jobs.join(', ')} profile={person.profile} />)}
         </section>
       ))}
     </Frame>

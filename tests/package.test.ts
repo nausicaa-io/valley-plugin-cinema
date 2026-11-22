@@ -5,6 +5,7 @@ import { createMockValleyApi } from '@valley/plugin-testkit'
 import { register } from '../src/index'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../src/model/settings'
 import { BROWSE_SHELVES, HOME_SHELVES } from '../src/ui/shelves'
+import { FOOTER_ITEMS } from '../src/ui/footer'
 
 const root = process.cwd()
 const json = (file: string) => JSON.parse(readFileSync(join(root, file), 'utf8'))
@@ -29,7 +30,11 @@ describe('package declarations', () => {
     expect(config.permissions.storage).toEqual({ realm: true })
     expect(config.permissions.cache.namespaces.map((entry: { id: string }) => entry.id)).toEqual(['api', 'images'])
     expect(config.runtime).toEqual({ ui: 'runtime/index.js', backend: 'runtime/backend.js' })
-    expect(config.provides).toEqual([{ id: 'metadataPanel.segment', kind: 'extension', version: '1.0.0' }])
+    expect(config.provides).toEqual([{ id: 'metadataPanel.segment', kind: 'extension', version: '1.0.0' }, { id: 'workspace.details', kind: 'extension', version: '1.0.0' }])
+    // The trailer player is a browser guest (YouTube embed) inside the Cinema page.
+    expect(config.drivers).toEqual(['browser'])
+    // Without the browser permission the host refuses the guest's session and the player stays black (22 Nov).
+    expect(config.permissions.browser).toEqual({})
     expect(config.indexState).toBe('scoped')
     expect(code).not.toMatch(/window\.valley|indexEntries|api\.drivers\b/)
     // The credential and every request stay in the backend.
@@ -97,6 +102,8 @@ describe('locale catalogs', () => {
       ...['UNAUTHORIZED', 'NOT_FOUND', 'NO_CREDENTIAL'].map((code) => `error.${code}`),
       ...['invalid', 'rejected', 'network'].map((reason) => `settings.key.${reason}`),
       ...['stream', 'rent', 'buy'].map((kind) => `properties.provider.${kind}`),
+      ...FOOTER_ITEMS.map((item) => `footer.${item}`),
+      'properties.department.Acting', 'properties.department.Creator',
       ...['Directing', 'Writing', 'Production', 'Camera', 'Editing', 'Sound', 'Art', 'CostumeMakeUp', 'VisualEffects', 'Crew', 'Lighting'].map((department) => `properties.department.${department}`)
     ]
     for (const key of [...literal, ...plurals, ...templated]) expect(catalogs.en[key], key).toBeTruthy()

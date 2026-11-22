@@ -9,6 +9,8 @@ export type Route =
   | { page: 'shelf'; shelf: string }
   | { page: 'search'; query: string }
   | { page: 'title'; media: Media; id: number }
+  | { page: 'person'; id: number }
+  | { page: 'episode'; id: number; season: number; episode: number }
   | { page: 'myList' }
   | { page: 'library'; filter: 'all' | 'movie' | 'tv' | 'unmatched' }
   | { page: 'local'; key: string }
@@ -38,6 +40,8 @@ export function normalizeRoute(value: unknown): Route | null {
     case 'shelf': return text(raw.shelf, 60) ? { page: 'shelf', shelf: raw.shelf } : null
     case 'search': return text(raw.query, 200) ? { page: 'search', query: raw.query } : null
     case 'title': return isMedia(raw.media) && positiveId(raw.id) ? { page: 'title', media: raw.media, id: raw.id } : null
+    case 'person': return positiveId(raw.id) ? { page: 'person', id: raw.id } : null
+    case 'episode': return positiveId(raw.id) && typeof raw.season === 'number' && Number.isInteger(raw.season) && raw.season >= 0 && positiveId(raw.episode) ? { page: 'episode', id: raw.id, season: raw.season, episode: raw.episode } : null
     case 'library': return raw.filter === 'all' || raw.filter === 'movie' || raw.filter === 'tv' || raw.filter === 'unmatched' ? { page: 'library', filter: raw.filter } : null
     case 'local': return text(raw.key, 400) && /^(?:movie|tv):/.test(raw.key) ? { page: 'local', key: raw.key } : null
     default: return null

@@ -27,6 +27,8 @@ const PATHS = [
   /^(?:movie|tv)\/\d{1,9}$/,
   /^(?:movie|tv)\/\d{1,9}\/(?:recommendations|similar|reviews)$/,
   /^tv\/\d{1,9}\/season\/\d{1,3}$/,
+  /^tv\/\d{1,9}\/season\/\d{1,3}\/episode\/\d{1,4}$/,
+  /^person\/\d{1,9}$/,
   /^search\/(?:multi|movie|tv)$/
 ]
 const PARAMS = new Set(['page', 'query', 'year', 'primary_release_year', 'first_air_date_year', 'with_genres', 'sort_by', 'region', 'include_adult', 'append_to_response', 'language', 'vote_count.gte', 'watch_region'])
@@ -131,7 +133,7 @@ export class Tmdb {
     const credential = await this.resolve()
     if (!credential) throw refused('NO_CREDENTIAL', 'Add a TMDB API key in Settings → Cinema')
     const body = await this.request(checked.path, checked.search, credential)
-    const detail = /^(?:movie|tv)\/\d+(?:\/season\/\d+)?$/.test(checked.path)
+    const detail = /^(?:(?:movie|tv)\/\d+(?:\/season\/\d+(?:\/episode\/\d+)?)?|person\/\d+)$/.test(checked.path)
     await this.api.cache.set('api', cacheKey, body, { ttlMs: detail ? DETAIL_CACHE_MS : API_CACHE_MS }).catch(() => {})
     return body
   }

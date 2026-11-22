@@ -5,6 +5,8 @@
 - It is "realm" everywhere, never the older word.
 - Surfaces: `cinema.panel` (left sidebar, Catalogue | Library switch, `panel-header`, `.search-field-row`), `cinema.page` (main workspace, one 38px header row: Home, centred title, search beside the host menu) and `cinema.settings`. Valley look: neutral surfaces, 6px card corners, no card shadows, accent only on the primary button and selection.
 - Properties tabs (`src/ui/Properties.tsx`) come through `METADATA_PANEL_SEGMENT_V1` with `pluginSurfaces: ['main_workspace']` and data-URI icons; they use the host `props-info-table` rows inside `api.ui.ScrollPanel` with `data-plugin-widget-layout="fill"`. The page and the sidebar request a title with the same `detailQuery()` so one answer serves both. Show the JustWatch credit wherever where-to-watch data appears.
+- Trailers play in `api.ui.BrowserGuest` (config `drivers: ["browser"]` and `permissions.browser: {}`: without the permission the host refuses the guest's session and the player stays black, 22 Nov; partition `persist:cinema-trailers`, YouTube embed with the `https://localhost/` referrer Valley's web embeds use), in an overlay inside the Cinema page; never a separate window or the system browser unless the user picks ↗.
+- Footer details come from `WORKSPACE_DETAILS_V1` (`src/ui/footer.ts`); counts carry `value` so Info shows the bare number. The footer reads loaded pages from `store.loaded`, filled by the title, episode and person pages.
 - Hidden settings use only the JSON-schema keywords Valley's manifest validator accepts (a package test lists them): `maxProperties` made 1.1.0 an invalid install (22 Nov).
 - Every TMDB request, the credential and every image download live in the backend (`src/backend/`). The UI never sees the key and never calls `api.network`; a package test enforces this. Requests go only to the paths and parameters listed in `src/backend/tmdb.ts`.
 - A key is tried against TMDB under a scratch credential before it is kept; a rejected key never replaces the saved one. v3 keys travel as the `api_key` query parameter, read access tokens as a bearer header.
@@ -16,3 +18,5 @@
 - Five complete catalogs (en, de, es, fr, zh-CN), German with real umlauts and Swiss "ss". Plurals use `plural()` with `.one`/`.other` keys.
 - Fixtures are synthetic or public-domain/open titles; never personal media.
 - Comments and this file cite decisions by date only, for example "(22 Nov)".
+- Layout rules use container queries on `.cn-scroll` (`container-type: inline-size`), never viewport media queries: the sandboxed page's viewport is not the tab's width (22 Nov: the person header stacked in a wide tab).
+- Person pages have no backdrop cover (22 Nov: the user wants the person and what they made): portrait and facts side by side, Known for, then Films, Series and crew work as separate lists.

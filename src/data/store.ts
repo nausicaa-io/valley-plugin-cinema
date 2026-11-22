@@ -1,6 +1,6 @@
 import { createIndexObserver, type ValleyPluginApi } from '@valley/plugin-sdk'
 import { EMPTY_LIBRARY, buildLibrary, normalizeFolder, type Library, type LocalItem } from '../model/library'
-import { bestMatch, toPage, type Media, type TitleCard } from '../model/tmdb'
+import { bestMatch, toPage, type Media, type EpisodeDetail, type PersonDetail, type TitleCard, type TitleDetail } from '../model/tmdb'
 import { titleKey, toSaved, toggleListed, type CinemaState, type Match, type SavedTitle } from '../model/state'
 import { normalizeSettings, type CinemaSettings, type LibraryMode } from '../model/settings'
 import { createPersistence, type Persistence } from './persistence'
@@ -37,6 +37,10 @@ export class CinemaStore {
   private matchActive = 0
   private disposed = false
   private routesTimer: ReturnType<typeof setTimeout> | null = null
+  /** The last loaded title and person pages by `movie:1`/`tv:1`/`person:1`, for the footer, which reads synchronously. */
+  readonly loaded = new Map<string, TitleDetail | PersonDetail | EpisodeDetail>()
+  /** The trailer playing over a Cinema tab's page, if any. */
+  trailer: { key: string; title: string; instanceId: string } | null = null
 
   constructor(readonly api: ValleyPluginApi) {
     this.persistence = createPersistence(api)
@@ -119,6 +123,28 @@ export class CinemaStore {
     const saved = normalizeTabRoutes((this.api.settings.get() as Record<string, unknown>).tabRoutes)
     const same = Object.keys(next).length === Object.keys(saved).length && Object.entries(next).every(([id, route]) => saved[id] && sameRoute(saved[id], route))
     if (!same) void this.api.settings.set('tabRoutes', next).catch(() => {})
+  }
+
+  /** Plays a YouTube trailer inside the focused Cinema tab (or `instanceId`), opening the tab first when needed. */
+  playTrailer(key: string, title: string, instanceId?: string): void {
+    if (!/^[A-Za-z0-9_-]{6,20}$/.test(key)) return
+    const target = instanceId ?? this.targetInstance()
+    this.trailer = { key, title, instanceId: target }
+    this.api.workspace.openMainTab(target === MAIN_INSTANCE ? {} : { instanceId: target })
+    this.bump()
+  }
+
+  closeTrailer(): void {
+    if (!this.trailer) return
+    this.trailer = null
+    this.bump()
+  }
+
+  remember(key: string, value: TitleDetail | PersonDetail | EpisodeDetail): void {
+    if (this.loaded.get(key) === value) return
+    this.loaded.set(key, value)
+    if (this.loaded.size > 100) this.loaded.delete(this.loaded.keys().next().value!)
+    this.bump()
   }
 
   setMode(mode: LibraryMode): void {
@@ -212,7 +238,7 @@ export class CinemaStore {
     this.api.workspace.openMainTab(instanceId === MAIN_INSTANCE ? {} : { instanceId })
   }
 
-  private targetInstance(): string {
+  targetInstance(): string {
     const active = this.api.getState().activePluginTab
     if (active?.pluginId === this.api.pluginId) return active.instanceId ?? MAIN_INSTANCE
     return this.navigation.lastFocused ?? MAIN_INSTANCE

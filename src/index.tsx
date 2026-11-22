@@ -17,6 +17,7 @@ import { Panel } from './ui/Panel'
 import { Page } from './ui/Page'
 import { Settings } from './ui/Settings'
 import { registerProperties } from './ui/Properties'
+import { registerFooter } from './ui/footer'
 
 export function register(api: ValleyPluginApi): () => Promise<void> {
   initRuntime(api)
@@ -28,12 +29,14 @@ export function register(api: ValleyPluginApi): () => Promise<void> {
   api.registerView('cinema.settings', Settings)
   const offCommands = registerCommands(api)
   const offProperties = registerProperties(api)
+  const offFooter = registerFooter(api)
   const offUnload = api.runtime.onBeforeUnload(() => store.persistence.flush())
   let disposal: Promise<void> | undefined
   return () => {
     if (disposal) return disposal
     offCommands()
     offProperties()
+    offFooter()
     offUnload()
     disposeStyles()
     disposal = disposeStore()

@@ -14,9 +14,17 @@
   },
   "panelCommand": "show",
   "settingsView": "cinema.settings",
+  "drivers": [
+    "browser"
+  ],
   "provides": [
     {
       "id": "metadataPanel.segment",
+      "kind": "extension",
+      "version": "1.0.0"
+    },
+    {
+      "id": "workspace.details",
       "kind": "extension",
       "version": "1.0.0"
     }
@@ -89,6 +97,7 @@
         "image.tmdb.org"
       ]
     },
+    "browser": {},
     "credentials": true,
     "storage": {
       "realm": true

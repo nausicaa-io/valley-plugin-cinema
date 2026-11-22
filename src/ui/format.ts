@@ -1,0 +1,48 @@
+import { api } from '../runtime'
+import { uiText } from '../localization'
+
+export function formatDate(iso: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return ''
+  try {
+    return new Intl.DateTimeFormat(api.ui.language(), { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`))
+  } catch {
+    return iso
+  }
+}
+
+export function formatMoney(value: number | null): string {
+  if (!value) return ''
+  try {
+    return new Intl.NumberFormat(api.ui.language(), { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value)
+  } catch {
+    return `$${value}`
+  }
+}
+
+export function formatNumber(value: number): string {
+  try { return new Intl.NumberFormat(api.ui.language()).format(value) } catch { return String(value) }
+}
+
+export function formatSize(bytes: number): string {
+  if (!bytes) return ''
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++ }
+  return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`
+}
+
+export function languageName(code: string): string {
+  if (!code) return ''
+  try { return new Intl.DisplayNames([api.ui.language()], { type: 'language' }).of(code) ?? code } catch { return code }
+}
+
+/** TMDB's department names are English; the known ones are translated, others shown as TMDB names them. */
+export const DEPARTMENTS = ['Acting', 'Directing', 'Writing', 'Production', 'Camera', 'Editing', 'Sound', 'Art', 'Costume & Make-Up', 'Visual Effects', 'Crew', 'Lighting', 'Creator']
+export function departmentLabel(department: string): string {
+  return DEPARTMENTS.includes(department) ? uiText(`properties.department.${department.replace(/[^A-Za-z]/g, '')}`) : department
+}
+
+export function episodeCode(season: number, episode: number): string {
+  return `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`
+}
