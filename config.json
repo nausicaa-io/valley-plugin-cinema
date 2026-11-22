@@ -1,0 +1,100 @@
+{
+  "icon": "icon.svg",
+  "main": "runtime/index.js",
+  "indexState": "scoped",
+  "keepTabIcon": true,
+  "uiSlots": {
+    "left_sidebar": "cinema.panel",
+    "main_workspace": "cinema.page"
+  },
+  "slotDefaults": {
+    "left_sidebar": {
+      "order": 215
+    }
+  },
+  "panelCommand": "show",
+  "settingsView": "cinema.settings",
+  "settingsSchema": {
+    "fields": [
+      {
+        "key": "libraryPath",
+        "label": "Library folder",
+        "labelKey": "settings.libraryPath.title",
+        "type": "text",
+        "default": ".meadow/lounge/entertainment",
+        "description": "Realm folder that holds your downloaded films and series.",
+        "descriptionKey": "settings.libraryPath.description"
+      },
+      {
+        "key": "libraryMode",
+        "label": "Library mode",
+        "labelKey": "settings.libraryMode.title",
+        "type": "custom",
+        "settingsVisible": false,
+        "default": "catalogue",
+        "description": "Whether the sidebar shows the TMDB catalogue or your own library.",
+        "descriptionKey": "settings.libraryMode.description",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "catalogue",
+            "library"
+          ]
+        }
+      },
+      {
+        "key": "region",
+        "label": "Region",
+        "labelKey": "settings.region.title",
+        "type": "text",
+        "default": "CH",
+        "description": "Two-letter country code for release dates, cinema listings and age ratings.",
+        "descriptionKey": "settings.region.description"
+      },
+      {
+        "key": "includeAdult",
+        "label": "Include adult titles",
+        "labelKey": "settings.includeAdult.title",
+        "type": "boolean",
+        "default": false,
+        "description": "Show titles TMDB marks as adult in search results.",
+        "descriptionKey": "settings.includeAdult.description"
+      }
+    ]
+  },
+  "permissions": {
+    "network": {
+      "hosts": [
+        "api.themoviedb.org",
+        "image.tmdb.org"
+      ]
+    },
+    "credentials": true,
+    "storage": {
+      "realm": true
+    },
+    "cache": {
+      "namespaces": [
+        {
+          "id": "api",
+          "maxBytes": 16777216
+        },
+        {
+          "id": "images",
+          "maxBytes": 134217728
+        }
+      ]
+    }
+  },
+  "locales": {
+    "en": "runtime/locales/en.json",
+    "de": "runtime/locales/de.json",
+    "es": "runtime/locales/es.json",
+    "fr": "runtime/locales/fr.json",
+    "zh-CN": "runtime/locales/zh-CN.json"
+  },
+  "runtime": {
+    "ui": "runtime/index.js",
+    "backend": "runtime/backend.js"
+  }
+}

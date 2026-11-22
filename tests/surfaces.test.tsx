@@ -1,0 +1,152 @@
+import * as React from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMockValleyApi } from '@valley/plugin-testkit'
+import { initRuntime } from '../src/runtime'
+import { initLocalization } from '../src/localization'
+import { disposeStore, getStore } from '../src/data/store'
+import { Page } from '../src/ui/Page'
+import { Panel } from '../src/ui/Panel'
+import { Settings } from '../src/ui/Settings'
+
+const ROOT = '.archive/entertainment'
+const LIBRARY = [
+  { relPath: `${ROOT}/Movies/Sintel (2010)/Sintel.2010.mkv`, title: 'Sintel.2010', kind: 'file', mtimeMs: 20 },
+  { relPath: `${ROOT}/Series/Pioneer One/Season 1/Pioneer One S01E01.mkv`, title: 'Pioneer One S01E01', kind: 'file', mtimeMs: 10 },
+  { relPath: `${ROOT}/Home Video (2023).mp4`, title: 'Home Video (2023)', kind: 'file', mtimeMs: 5 }
+]
+const card = (id: number, title: string, media: 'movie' | 'tv' = 'movie') => (media === 'movie'
+  ? { id, media_type: media, title, release_date: '2010-09-30', poster_path: `/p${id}.jpg`, backdrop_path: `/b${id}.jpg`, overview: `${title} overview`, vote_average: 7.1 }
+  : { id, media_type: media, name: title, first_air_date: '2010-06-16', poster_path: `/p${id}.jpg`, backdrop_path: `/b${id}.jpg`, overview: `${title} overview`, vote_average: 6.5 })
+
+function tmdb(path: string, query: Record<string, unknown>): unknown {
+  if (path === 'search/movie') return { results: query.query === 'Sintel' ? [card(45745, 'Sintel')] : [] }
+  if (path === 'search/tv') return { results: [card(37680, 'Pioneer One', 'tv')] }
+  if (path === 'movie/45745') return { ...card(45745, 'Sintel'), runtime: 15, tagline: 'Dragon.', genres: [{ id: 16, name: 'Animation' }], credits: { cast: [{ id: 1, name: 'Halina Reijn', character: 'Sintel' }], crew: [{ id: 2, name: 'Colin Levy', job: 'Director' }] }, recommendations: { results: [card(10378, 'Big Buck Bunny')] } }
+  if (path === 'tv/37680') return { ...card(37680, 'Pioneer One', 'tv'), seasons: [{ season_number: 1, name: 'Season 1', episode_count: 2 }] }
+  if (path === 'tv/37680/season/1') return { season_number: 1, episodes: [{ episode_number: 1, name: 'Earthfall' }, { episode_number: 2, name: 'The Man From Mars' }] }
+  if (path.startsWith('genre/')) return { genres: [{ id: 16, name: 'Animation' }] }
+  return { page: 1, total_pages: 1, results: [card(10378, 'Big Buck Bunny'), card(45745, 'Sintel'), card(37680, 'Pioneer One', 'tv')] }
+}
+
+let mock: ReturnType<typeof createMockValleyApi> | null = null
+afterEach(async () => {
+  cleanup()
+  await disposeStore()
+  mock = null
+})
+
+function setup(credential: 'ok' | 'absent' = 'ok', settings: Record<string, unknown> = {}) {
+  const calls: Array<{ method: string; payload: unknown }> = []
+  mock = createMockValleyApi({
+    manifest: { id: 'cinema', indexState: 'scoped' },
+    indexEntries: LIBRARY as never,
+    settings: { libraryPath: ROOT, ...settings },
+    overrides: {
+      backend: {
+        call: vi.fn(async (method: string, payload: { path: string; query: Record<string, unknown>; value?: string }) => {
+          calls.push({ method, payload })
+          if (method === 'tmdb.state') return { state: credential }
+          if (method === 'tmdb.get') return tmdb(payload.path, payload.query)
+          if (method === 'tmdb.image') return { base64: 'AAAA', mime: 'image/jpeg' }
+          if (method === 'local.image') return null
+          if (method === 'tmdb.setCredential') return payload.value === 'f'.repeat(32) ? { ok: false, reason: 'rejected' } : { ok: true }
+          return null
+        })
+      }
+    } as never
+  })
+  initRuntime(mock.api)
+  initLocalization(mock.api)
+  const store = getStore(mock.api)
+  return { mock, store, calls }
+}
+
+const navigation = { setController: vi.fn() }
+
+describe('Cinema page', () => {
+  it('shows the catalogue home with a banner and shelves, and opens a title with its files, cast and similar titles', async () => {
+    const { store } = setup()
+    render(<Page navigation={navigation} />)
+    expect(await screen.findByText('Trending this week')).toBeInTheDocument()
+    expect((await screen.findAllByText('Big Buck Bunny')).length).toBeGreaterThan(0)
+    // The library's files are identified in the background.
+    await waitFor(() => expect(store.state.matches['movie:sintel:2010']).toMatchObject({ id: 45745, media: 'movie' }))
+    await waitFor(() => expect(store.state.matches['tv:pioneer one']).toMatchObject({ id: 37680, media: 'tv' }))
+    expect(store.state.matches['movie:home video:2023']).toBeNull()
+    expect(await screen.findByText('From your library')).toBeInTheDocument()
+    fireEvent.click(screen.getAllByTitle('Sintel')[0])
+    expect(await screen.findByText('Dragon.')).toBeInTheDocument()
+    expect(screen.getByText('Halina Reijn')).toBeInTheDocument()
+    expect(screen.getByText('Colin Levy')).toBeInTheDocument()
+    expect(screen.getByText('More like this')).toBeInTheDocument()
+    expect(navigation.setController).toHaveBeenLastCalledWith(expect.objectContaining({ canGoBack: true }))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Play$/ })[0])
+    expect(mock!.api.workspace.openFile).toHaveBeenCalledWith(`${ROOT}/Movies/Sintel (2010)/Sintel.2010.mkv`, undefined, undefined)
+    fireEvent.click(screen.getAllByRole('button', { name: 'My list' })[0])
+    expect(store.isListed({ media: 'movie', id: 45745 })).toBe(true)
+  })
+
+  it('lists a series’ episodes and plays the ones the library holds', async () => {
+    const { store } = setup()
+    await waitFor(() => expect(store.state.matches['tv:pioneer one']).toBeTruthy())
+    store.navigation.reset('main', { page: 'title', media: 'tv', id: 37680 })
+    render(<Page navigation={navigation} />)
+    expect(await screen.findByText('1. Earthfall')).toBeInTheDocument()
+    expect(screen.getByText('2. The Man From Mars')).toBeInTheDocument()
+    fireEvent.click(screen.getByTitle('Play S01E01'))
+    expect(mock!.api.workspace.openFile).toHaveBeenCalledWith(`${ROOT}/Series/Pioneer One/Season 1/Pioneer One S01E01.mkv`, undefined, undefined)
+  })
+
+  it('works as a library without a TMDB key and explains how to connect one', async () => {
+    const { store, calls } = setup('absent')
+    render(<Page navigation={navigation} />)
+    expect(await screen.findByText('Connect TMDB')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Show my library/ }))
+    expect((await screen.findAllByText('Recently added')).length).toBe(2)
+    expect(screen.getAllByText('Home Video').length).toBeGreaterThan(0)
+    expect(store.settings.libraryMode).toBe('library')
+    expect(calls.some((call) => call.method === 'tmdb.get')).toBe(false)
+  })
+
+  it('identifies a library title by hand', async () => {
+    const { store } = setup()
+    await waitFor(() => expect(store.state.matches['movie:home video:2023']).toBeNull())
+    store.navigation.reset('main', { page: 'local', key: 'movie:home video:2023' })
+    render(<Page navigation={navigation} />)
+    const input = await screen.findByLabelText('Title to search')
+    fireEvent.change(input, { target: { value: 'Sintel' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.click(await screen.findByText('Sintel (2010)'))
+    expect(store.state.matches['movie:home video:2023']).toMatchObject({ id: 45745, manual: true })
+    expect(store.navigation.route('main')).toEqual({ page: 'title', media: 'movie', id: 45745 })
+    expect(await screen.findByText('Dragon.')).toBeInTheDocument()
+  })
+})
+
+describe('Cinema sidebar', () => {
+  it('switches between the catalogue and the library', async () => {
+    const { store } = setup()
+    render(<Panel />)
+    expect(await screen.findByText('Film genres')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: /Library/ }))
+    expect(store.settings.libraryMode).toBe('library')
+    expect(await screen.findByText('All titles')).toBeInTheDocument()
+    expect(screen.getByText('Home Video (2023)')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Search your library'), { target: { value: 'pioneer' } })
+    expect(screen.queryByText('Home Video (2023)')).toBeNull()
+  })
+})
+
+describe('Cinema settings', () => {
+  it('saves a key only through the backend and reports a rejected one', async () => {
+    const { calls } = setup('absent')
+    render(<Settings />)
+    const input = await screen.findByLabelText('TMDB API key')
+    fireEvent.change(input, { target: { value: 'f'.repeat(32) } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })) })
+    expect(await screen.findByText('TMDB refused this key. Nothing was saved.')).toBeInTheDocument()
+    expect(calls.filter((call) => call.method === 'tmdb.setCredential')).toHaveLength(1)
+    expect(screen.getByText('3 video files in 3 titles.')).toBeInTheDocument()
+  })
+})

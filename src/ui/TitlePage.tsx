@@ -1,0 +1,171 @@
+import type { ReactElement } from 'react'
+import { React, api } from '../runtime'
+import { plural, uiText } from '../localization'
+import { useImage } from '../data/images'
+import { episodeFile, type LocalItem } from '../model/library'
+import { toDetail, toEpisodes, type Episode, type Media, type Person, type TitleDetail } from '../model/tmdb'
+import { isNewTab, useAsync, useStore } from './hooks'
+import { Attribution, Button, Empty, Hero, ListButton, LoadingCards, PosterCard, Rating, Shelf, fileLabel, playFile } from './parts'
+import { Check, Folder, Play, Question } from './icons'
+
+export function formatRuntime(minutes: number | null): string {
+  if (!minutes) return ''
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return hours ? uiText('title.runtimeHours', { hours, minutes: rest }) : uiText('title.runtimeMinutes', { minutes })
+}
+
+function PersonCard({ person }: { person: Person }): ReactElement {
+  const url = useImage({ tmdb: person.profile, size: 'w185' })
+  return (
+    <span className="cn-person">
+      <span className="cn-person-art">{url ? <img src={url} alt="" draggable={false} /> : <span>{person.name.slice(0, 1)}</span>}</span>
+      <span className="cn-person-name">{person.name}</span>
+      {person.role && <span className="cn-person-role">{person.role}</span>}
+    </span>
+  )
+}
+
+function EpisodeRow({ episode, local }: { episode: Episode; local: LocalItem | undefined }): ReactElement {
+  const still = useImage({ tmdb: episode.still, size: 'w300' })
+  const file = episodeFile(local, episode.season, episode.episode)
+  const body = (
+    <>
+      <span className="cn-episode-art">
+        {still ? <img src={still} alt="" draggable={false} /> : <span className="cn-episode-number">{episode.episode}</span>}
+        {file && <span className="cn-episode-play" aria-hidden="true"><Play /></span>}
+      </span>
+      <span className="cn-episode-body">
+        <span className="cn-episode-head">
+          <span className="cn-episode-title">{episode.episode}. {episode.name || uiText('title.episode', { number: episode.episode })}</span>
+          {episode.runtime ? <span className="cn-episode-meta">{formatRuntime(episode.runtime)}</span> : null}
+          {file && <span className="cn-pill">{uiText('title.inLibrary')}</span>}
+        </span>
+        {episode.overview && <span className="cn-episode-overview">{episode.overview}</span>}
+      </span>
+    </>
+  )
+  return file
+    ? <button type="button" className="cn-episode playable" onClick={(event) => playFile(file, event)} title={uiText('title.playEpisode', { name: fileLabel(file) })}>{body}</button>
+    : <div className="cn-episode">{body}</div>
+}
+
+function Seasons({ detail, local }: { detail: TitleDetail; local: LocalItem | undefined }): ReactElement | null {
+  const store = useStore()
+  const { SelectField } = api.ui.settings
+  const firstLocal = local?.files.find((file) => file.season !== null)?.season
+  const initial = detail.seasons.find((season) => season.number === firstLocal)?.number ?? detail.seasons[0]?.number ?? 1
+  const [season, setSeason] = React.useState(initial)
+  const episodes = useAsync(`tv/${detail.id}/season/${season}`, async () => toEpisodes(await store.tmdb.get(`tv/${detail.id}/season/${season}`)))
+  if (!detail.seasons.length) return null
+  const localSeasons = new Set(local?.files.map((file) => file.season) ?? [])
+  return (
+    <section className="cn-section">
+      <div className="cn-section-head">
+        <h2 className="cn-section-title">{uiText('title.episodes')}</h2>
+        <div className="cn-season-picker">
+          <SelectField
+            value={String(season)}
+            ariaLabel={uiText('title.season')}
+            options={detail.seasons.map((entry) => ({
+              value: String(entry.number),
+              label: entry.name || uiText('title.seasonNumber', { number: entry.number }),
+              description: [plural('local.episodes', entry.episodeCount), localSeasons.has(entry.number) ? uiText('title.inLibrary') : ''].filter(Boolean).join(' · ')
+            }))}
+            onChange={(value) => setSeason(Number(value))}
+          />
+        </div>
+      </div>
+      {episodes.status === 'loading' && <api.ui.ContentLoader compact label={uiText('grid.loading')} />}
+      {episodes.status === 'error' && <p className="cn-muted">{uiText('error.generic')}</p>}
+      {episodes.status === 'ready' && <div className="cn-episodes">{episodes.value.map((episode) => <EpisodeRow key={episode.episode} episode={episode} local={local} />)}</div>}
+    </section>
+  )
+}
+
+function LocalFiles({ item }: { item: LocalItem }): ReactElement {
+  const store = useStore()
+  return (
+    <section className="cn-section">
+      <div className="cn-section-head">
+        <h2 className="cn-section-title">{uiText('title.yourFiles')}</h2>
+        <button type="button" className="cn-link" onClick={(event) => store.go({ page: 'local', key: item.key }, { newTab: isNewTab(event) })}><Question />{uiText('local.wrongMatch')}</button>
+      </div>
+      <div className="cn-files">
+        {item.files.map((file) => (
+          <div key={file.path} className="cn-file">
+            <button type="button" className="cn-file-play" onClick={(event) => playFile(file, event)} title={uiText('title.play')} aria-label={uiText('title.playEpisode', { name: fileLabel(file) })}><Play /></button>
+            <span className="cn-file-name" title={file.path}>{fileLabel(file)}</span>
+            <button type="button" className="cn-file-reveal" onClick={() => api.workspace.revealInFiles(file.path)} title={uiText('menu.revealInFiles')} aria-label={uiText('menu.revealInFiles')}><Folder /></button>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+/** A film or series: banner, facts, the library's files, seasons and episodes, cast and similar titles. */
+export function TitlePage({ media, id, onTitle }: { media: Media; id: number; onTitle: (title: string) => void }): ReactElement {
+  const store = useStore()
+  const region = store.settings.region
+  const append = `credits,recommendations,similar,videos,${media === 'movie' ? 'release_dates' : 'content_ratings'}`
+  const detail = useAsync(store.credential === 'ok' ? `${media}/${id}|${region}` : null, async () => {
+    const value = toDetail(await store.tmdb.get(`${media}/${id}`, { append_to_response: append }), media, region)
+    if (!value) throw Object.assign(new Error('Not a title'), { code: 'NOT_FOUND' })
+    return value
+  })
+  React.useEffect(() => { if (detail.status === 'ready') onTitle(detail.value.title) }, [detail])
+  const local = store.localFor(media, id)
+  if (store.credential !== 'ok') return <div className="cn-body"><Empty title={uiText('credential.title')}>{uiText('credential.description')}</Empty></div>
+  if (detail.status === 'loading') return <div className="cn-body"><Shelf title=" "><LoadingCards /></Shelf></div>
+  if (detail.status === 'error') return <div className="cn-body"><Empty title={uiText('error.title')}>{detail.code === 'NOT_FOUND' ? uiText('error.NOT_FOUND') : uiText('error.generic')}</Empty></div>
+  const value = detail.value
+  const firstFile = local?.files[0]
+  const facts = (
+    <>
+      {value.year && <span>{value.year}</span>}
+      {media === 'movie' && value.runtime ? <span>{formatRuntime(value.runtime)}</span> : null}
+      {media === 'tv' && value.seasons.length ? <span>{plural('title.seasons', value.seasons.length)}</span> : null}
+      {value.certification && <span className="cn-cert">{value.certification}</span>}
+      <Rating value={value.rating} />
+      {local && <span className="cn-pill"><Check />{uiText('title.inLibrary')}</span>}
+    </>
+  )
+  const details: Array<[string, string]> = [
+    [media === 'tv' ? uiText('title.createdBy') : uiText('title.directedBy'), value.creators.join(', ')],
+    [uiText('title.genres'), value.genres.map((genre) => genre.name).join(', ')],
+    [uiText('title.originalTitle'), value.originalTitle !== value.title ? value.originalTitle : ''],
+    [uiText('title.status'), value.status]
+  ]
+  return (
+    <>
+      <Hero
+        backdrop={value.backdrop}
+        title={value.title}
+        tagline={value.tagline}
+        kind={media}
+        facts={facts}
+        overview={value.overview}
+        actions={(
+          <>
+            {firstFile && <Button primary icon={<Play />} onClick={(event) => playFile(firstFile, event)}>{media === 'tv' ? uiText('title.playEpisode', { name: fileLabel(firstFile) }) : uiText('title.play')}</Button>}
+            <ListButton title={value} />
+          </>
+        )}
+      />
+      <div className="cn-body">
+        <dl className="cn-facts">
+          {details.filter(([, text]) => text).map(([term, text]) => (
+            <div key={term} className="cn-fact"><dt>{term}</dt><dd>{text}</dd></div>
+          ))}
+        </dl>
+        {local && media === 'movie' && <LocalFiles item={local} />}
+        {media === 'tv' && <Seasons detail={value} local={local} />}
+        {local && media === 'tv' && <LocalFiles item={local} />}
+        <Shelf title={uiText('title.cast')} empty={!value.cast.length}>{value.cast.map((person) => <PersonCard key={`${person.id}:${person.role}`} person={person} />)}</Shelf>
+        <Shelf title={uiText('title.similar')} empty={!value.similar.length}>{value.similar.map((card) => <PosterCard key={`${card.media}:${card.id}`} title={card} />)}</Shelf>
+        <Attribution />
+      </div>
+    </>
+  )
+}

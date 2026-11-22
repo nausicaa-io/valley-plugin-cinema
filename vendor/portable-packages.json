@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "commit": "a5b0157139a7b259289824010903e96310d7eaa7",
+    "clean": true
+  },
+  "packages": [
+    {
+      "name": "@valley/plugin-sdk",
+      "version": "8.7.0",
+      "file": "valley-plugin-sdk-8.7.0.tgz",
+      "sha256": "6ba47d8f1843d53a97f0092d8f06d5d2bed6a35ba7d8843d20a7d2f83a894ad9"
+    },
+    {
+      "name": "@valley/plugin-tools",
+      "version": "6.0.0",
+      "file": "valley-plugin-tools-6.0.0.tgz",
+      "sha256": "988ea274491e12eac50a7d01ecb5ce7a21fe493fb6066f958b605dae0619a9bf"
+    },
+    {
+      "name": "@valley/plugin-testkit",
+      "version": "8.7.0",
+      "file": "valley-plugin-testkit-8.7.0.tgz",
+      "sha256": "bed747b95aac441fdebd453b6bce218aeb7d1f70999917ce3acd022be30e783e"
+    }
+  ]
+}

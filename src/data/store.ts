@@ -1,0 +1,230 @@
+import { createIndexObserver, type ValleyPluginApi } from '@valley/plugin-sdk'
+import { EMPTY_LIBRARY, buildLibrary, normalizeFolder, type Library, type LocalItem } from '../model/library'
+import { bestMatch, toPage, type Media, type TitleCard } from '../model/tmdb'
+import { titleKey, toSaved, toggleListed, type CinemaState, type Match, type SavedTitle } from '../model/state'
+import { normalizeSettings, type CinemaSettings, type LibraryMode } from '../model/settings'
+import { createPersistence, type Persistence } from './persistence'
+import { createTmdbClient, type TmdbClient } from './tmdbClient'
+import { MAIN_INSTANCE, Navigator, type Route } from './navigation'
+
+export type CredentialState = 'checking' | 'absent' | 'ok' | 'unreadable'
+export type IndexStatus = 'loading' | 'ready' | 'error'
+
+const MATCH_PARALLEL = 3
+
+/**
+ * Everything one Cinema session knows: settings, the TMDB credential state,
+ * the library folder from one scoped index observation, the saved watchlist
+ * and matches, and the per-tab page history. Every mounted view shares it.
+ */
+export class CinemaStore {
+  readonly persistence: Persistence
+  readonly tmdb: TmdbClient
+  readonly navigation: Navigator
+  settings: CinemaSettings
+  credential: CredentialState = 'checking'
+  library: Library = EMPTY_LIBRARY
+  indexStatus: IndexStatus = 'loading'
+  version = 0
+  private observer: ReturnType<typeof createIndexObserver> | null = null
+  private observedRoot: string | null = null
+  private offObserver: (() => void) | null = null
+  private listeners = new Set<() => void>()
+  private offs: Array<() => void> = []
+  private matching = new Set<string>()
+  private matchQueue: LocalItem[] = []
+  private matchActive = 0
+  private disposed = false
+
+  constructor(readonly api: ValleyPluginApi) {
+    this.persistence = createPersistence(api)
+    this.tmdb = createTmdbClient(api)
+    this.navigation = new Navigator()
+    this.settings = normalizeSettings(api.settings.get())
+    this.offs.push(
+      this.persistence.subscribe(() => { this.bump(); this.queueMatches() }),
+      this.navigation.subscribe(() => this.bump()),
+      api.settings.subscribe(() => {
+        const previous = this.settings
+        this.settings = normalizeSettings(api.settings.get())
+        if (previous.libraryPath !== this.settings.libraryPath) this.observe()
+        if (previous.region !== this.settings.region || previous.includeAdult !== this.settings.includeAdult) this.tmdb.clear()
+        this.bump()
+      }),
+      api.ui.onLanguageChanged(() => { this.tmdb.clear(); this.bump() })
+    )
+    this.observe()
+    void this.refreshCredential()
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+
+  private bump(): void {
+    if (this.disposed) return
+    this.version++
+    for (const listener of [...this.listeners]) listener()
+  }
+
+  get state(): CinemaState { return this.persistence.getState() }
+
+  async refreshCredential(): Promise<void> {
+    try {
+      const result = await this.api.backend.call<{ state: 'absent' | 'ok' | 'unreadable' }>('tmdb.state')
+      this.credential = result.state
+    } catch {
+      this.credential = 'unreadable'
+    }
+    this.tmdb.clear()
+    this.bump()
+    this.queueMatches()
+  }
+
+  private observe(): void {
+    const root = normalizeFolder(this.settings.libraryPath)
+    if (root === this.observedRoot) return
+    this.observedRoot = root
+    this.offObserver?.()
+    void this.observer?.dispose().catch(() => {})
+    this.observer = null
+    this.library = EMPTY_LIBRARY
+    if (!root) { this.indexStatus = 'ready'; this.bump(); return }
+    this.indexStatus = 'loading'
+    const observer = createIndexObserver(this.api, { pathPrefix: root, fields: ['mtimeMs', 'size'] })
+    this.observer = observer
+    const read = (): void => {
+      const snapshot = observer.getSnapshot()
+      this.indexStatus = snapshot.status
+      this.library = buildLibrary(snapshot.entries, root)
+      this.bump()
+      this.queueMatches()
+    }
+    this.offObserver = observer.subscribe(read)
+    read()
+  }
+
+  setMode(mode: LibraryMode): void {
+    if (mode === this.settings.libraryMode) return
+    this.settings = { ...this.settings, libraryMode: mode }
+    void this.api.settings.set('libraryMode', mode).catch(() => {})
+    this.bump()
+  }
+
+  // ---- watchlist -----------------------------------------------------------
+
+  isListed(title: { media: Media; id: number }): boolean {
+    const key = titleKey(title)
+    return this.state.myList.some((entry) => titleKey(entry) === key)
+  }
+
+  toggleListed(title: TitleCard | SavedTitle): void {
+    const saved = 'overview' in title ? toSaved(title) : title
+    this.persistence.update((state) => toggleListed(state, saved), { list: true })
+  }
+
+  // ---- library matches -------------------------------------------------------
+
+  match(item: LocalItem): Match | null | undefined {
+    return this.state.matches[item.key]
+  }
+
+  /** The local item that a TMDB title is, if the library holds it. */
+  localFor(media: Media, id: number): LocalItem | undefined {
+    for (const item of this.library.items) {
+      const match = this.state.matches[item.key]
+      if (match && match.media === media && match.id === id) return item
+    }
+    return undefined
+  }
+
+  identify(item: LocalItem, card: TitleCard | null): void {
+    this.persistence.update((state) => ({ ...state, matches: { ...state.matches, [item.key]: card ? { ...toSaved(card), manual: true } : null } }), { matchKeys: [item.key] })
+  }
+
+  private queueMatches(): void {
+    if (this.credential !== 'ok' || this.disposed) return
+    const matches = this.state.matches
+    for (const item of this.library.items) {
+      if (item.key in matches || this.matching.has(item.key)) continue
+      this.matching.add(item.key)
+      this.matchQueue.push(item)
+    }
+    this.pump()
+  }
+
+  private pump(): void {
+    while (this.matchActive < MATCH_PARALLEL && this.matchQueue.length) {
+      const item = this.matchQueue.shift()!
+      this.matchActive++
+      void this.findMatch(item).finally(() => {
+        this.matchActive--
+        this.matching.delete(item.key)
+        this.pump()
+      })
+    }
+  }
+
+  private async findMatch(item: LocalItem): Promise<void> {
+    try {
+      const query: Record<string, string | number | boolean> = { query: item.title, include_adult: this.settings.includeAdult }
+      if (item.year !== null) query[item.kind === 'movie' ? 'primary_release_year' : 'first_air_date_year'] = item.year
+      let page = toPage(await this.tmdb.get(`search/${item.kind}`, query), item.kind)
+      // A year off by one (a festival premiere) or written wrong still finds the title.
+      if (!page.results.length && item.year !== null) page = toPage(await this.tmdb.get(`search/${item.kind}`, { query: item.title, include_adult: this.settings.includeAdult }), item.kind)
+      if (this.disposed || item.key in this.state.matches) return
+      const best = bestMatch(page.results, item.title, item.year)
+      this.persistence.update((state) => (item.key in state.matches ? state : { ...state, matches: { ...state.matches, [item.key]: best ? toSaved(best) : null } }), { matchKeys: [item.key] })
+    } catch {
+      // A failed search (offline, rate limit) is tried again on the next library or credential change.
+    }
+  }
+
+  // ---- navigation ----------------------------------------------------------
+
+  /** Shows a route in the focused Cinema tab, else the main one; `newTab` opens a tab of its own. */
+  go(route: Route, options: { newTab?: boolean; instanceId?: string } = {}): void {
+    if (options.newTab) {
+      const instanceId = `tab-${Math.random().toString(36).slice(2, 10)}`
+      this.navigation.reset(instanceId, route)
+      this.api.workspace.openMainTab({ instanceId, newTab: true })
+      return
+    }
+    const instanceId = options.instanceId ?? this.targetInstance()
+    this.navigation.push(instanceId, route)
+    this.api.workspace.openMainTab(instanceId === MAIN_INSTANCE ? {} : { instanceId })
+  }
+
+  private targetInstance(): string {
+    const active = this.api.getState().activePluginTab
+    if (active?.pluginId === this.api.pluginId) return active.instanceId ?? MAIN_INSTANCE
+    return this.navigation.lastFocused ?? MAIN_INSTANCE
+  }
+
+  async dispose(): Promise<void> {
+    this.disposed = true
+    for (const off of this.offs.splice(0)) off()
+    this.offObserver?.()
+    await Promise.all([this.observer?.dispose().catch(() => {}), this.persistence.dispose()])
+    this.listeners.clear()
+  }
+}
+
+let current: CinemaStore | null = null
+
+export function getStore(api: ValleyPluginApi): CinemaStore {
+  current ??= new CinemaStore(api)
+  return current
+}
+
+export function currentStore(): CinemaStore {
+  if (!current) throw new Error('Cinema is not registered')
+  return current
+}
+
+export async function disposeStore(): Promise<void> {
+  const store = current
+  current = null
+  await store?.dispose()
+}

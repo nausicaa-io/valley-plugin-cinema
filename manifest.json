@@ -1,0 +1,17 @@
+{
+  "apiVersion": 5,
+  "id": "cinema",
+  "name": "Cinema",
+  "version": "1.0.0",
+  "description": "Browse films and series from TMDB in shelves and title pages, keep a watchlist, and watch the films and episodes of your own library folder.",
+  "author": [
+    "nausicaa"
+  ],
+  "authorUrl": [
+    "https://github.com/nausicaa-io"
+  ],
+  "license": "MIT",
+  "minAppVersion": "0.1.0",
+  "isDesktopOnly": true,
+  "enabled": true
+}

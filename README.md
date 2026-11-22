@@ -1,0 +1,46 @@
+# Cinema
+
+Films and series for Valley: a catalogue from [TMDB](https://www.themoviedb.org) in shelves and title pages, a watchlist, and the films and episodes you keep in a realm folder, played in Valley's video viewer.
+
+## Use
+
+- **Left sidebar**: switch between **Catalogue** and **Library** at the top. The catalogue lists Home, Films, Series, My list and the film and series genres; the library lists All titles, Films, Series, Not identified, My list and every title in the folder. Enter in the search field searches the catalogue; in the library it filters the titles.
+- **Page** (main tab): one header row with Home, the page title and search (⌘F). Home shows a banner and shelves (trending, popular, in cinemas, top rated, coming soon, on the air, your list and your library). A title page has the banner, facts, your files, seasons and episodes, cast and similar titles. ⌘-click or middle-click opens anything in a new tab; the host's back and forward arrows walk the tab's history.
+- **Play** opens the local file in Valley's video viewer. Episodes the library holds are marked and play from the episode list.
+- **Identify**: Cinema looks each library title up on TMDB once. When it is wrong or missing, open the title (or Not identified), search and pick the right one; a picked match is never replaced automatically.
+
+## Settings
+
+- **TMDB API key**: a free API key (32 characters) or API read access token from themoviedb.org → Settings → API. It is tried against TMDB before it is kept, stored in Valley's credential store and only ever sent to `api.themoviedb.org`. Without it the library still works.
+- **Region** (two letters, default `CH`) for cinema listings, release dates and age ratings; **Include adult titles** for search.
+- **Library folder** (realm-relative, default `.meadow/lounge/entertainment`).
+
+## Library folder layout
+
+```text
+<library folder>/
+├── Movies/Sintel (2010)/Sintel (2010).mkv        a film in its own folder
+├── Movies/Tears.of.Steel.2012.720p.WEB.mp4       release names are cleaned
+├── Series/Pioneer One/poster.jpg                 used when TMDB has no match
+└── Series/Pioneer One/Season 1/Pioneer One S01E01.mkv
+```
+
+Films: `Title (Year).ext`, `Title.Year.junk.ext` or a `Title (Year)` folder. Episodes: `SxxEyy` or `1x02` in the name, or a numbered file in a `Season N` / `Staffel N` folder. Videos: `.mp4 .m4v .mkv .mov .webm .avi`. Posters: `poster`, `folder` or `cover` `.jpg/.jpeg/.png/.webp` beside the files or in the title folder. Dot folders inside the library are skipped.
+
+## Data
+
+- `cinema.json` in the plugin data folder: `myList` (watchlist) and `matches` (library key → TMDB title, `null` when TMDB found nothing, `manual: true` when picked by hand).
+- Plugin cache: TMDB answers (6 h, title pages 24 h) and images (30 days). Clearing it loses nothing.
+
+## Build
+
+```bash
+npm install
+npm test
+npm run typecheck
+npm run check
+```
+
+`npm run check` builds `runtime/`. Install by copying `manifest.json`, `config.json`, `icon.svg`, `LICENSE`, `README.md` and `runtime/` into a realm's `.valley/plugins/packages/local/cinema/`.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
