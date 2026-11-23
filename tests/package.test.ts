@@ -36,7 +36,9 @@ describe('package declarations', () => {
     // Without the browser permission the host refuses the guest's session and the player stays black (22 Nov).
     expect(config.permissions.browser).toEqual({})
     expect(config.indexState).toBe('scoped')
-    expect(code).not.toMatch(/window\.valley|indexEntries|api\.drivers\b/)
+    expect(code).not.toMatch(/window\.valley|indexEntries/)
+    // The only driver call closes the trailer guest, which the host keeps alive after unmount (23 Nov).
+    expect(code.replace(/api\.drivers\.browser\.close\(/g, '')).not.toMatch(/api\.drivers\b/)
     // The credential and every request stay in the backend.
     expect(uiCode).not.toMatch(/api\.network|credentials\.|api\.themoviedb\.org|image\.tmdb\.org/)
   })

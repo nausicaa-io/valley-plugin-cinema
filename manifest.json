@@ -2,7 +2,7 @@
   "apiVersion": 5,
   "id": "cinema",
   "name": "Cinema",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Browse films and series from TMDB in shelves and title pages, keep a watchlist, and watch the films and episodes of your own library folder.",
   "author": [
     "nausicaa"

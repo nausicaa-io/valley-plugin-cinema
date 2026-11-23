@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react'
+import type { PluginBrowserGuestEvent } from '@valley/plugin-sdk'
 import { React, api } from '../runtime'
 import { uiText } from '../localization'
 import { useStore } from './hooks'
@@ -33,9 +34,26 @@ export function TrailerOverlay({ instanceId }: { instanceId: string }): ReactEle
           <button type="button" className="cn-trailer-btn" title={uiText('trailer.close')} aria-label={uiText('trailer.close')} onClick={() => store.closeTrailer()}><X /></button>
         </div>
         <div className="cn-trailer-video">
-          <api.ui.BrowserGuest instanceId={`cinema-trailer-${instanceId}`} src={trailerEmbedUrl(trailer.key)} partition={TRAILER_PARTITION} httpReferrer={TRAILER_REFERRER} height="100%" />
+          <TrailerVideo key={trailer.key} instanceId={instanceId} trailerKey={trailer.key} />
         </div>
       </div>
     </div>
   )
+}
+
+/** The host keeps a browser guest alive after its view unmounts, so closing the overlay closes the guest too; otherwise the trailer keeps playing unseen (23 Nov). */
+function TrailerVideo({ instanceId, trailerKey }: { instanceId: string, trailerKey: string }): ReactElement {
+  const guestId = React.useRef<string | null>(null)
+  const closed = React.useRef(false)
+  const track = React.useCallback((event: PluginBrowserGuestEvent): void => {
+    if (!event.guestId) return
+    if (closed.current) { void api.drivers.browser.close(event.guestId); return }
+    guestId.current = event.guestId
+  }, [])
+  React.useEffect(() => () => {
+    closed.current = true
+    if (guestId.current) void api.drivers.browser.close(guestId.current)
+    guestId.current = null
+  }, [])
+  return <api.ui.BrowserGuest instanceId={`cinema-trailer-${instanceId}`} src={trailerEmbedUrl(trailerKey)} partition={TRAILER_PARTITION} httpReferrer={TRAILER_REFERRER} height="100%" onReady={track} onEvent={track} />
 }
