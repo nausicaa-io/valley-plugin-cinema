@@ -103,7 +103,7 @@ function LinkRow({ links }: { links: Array<[string, string]> }): ReactElement | 
   )
 }
 
-function ProviderLogo({ provider }: { provider: Provider }): ReactElement {
+export function ProviderLogo({ provider }: { provider: Provider }): ReactElement {
   const url = useImage({ tmdb: provider.logo, size: 'w92' })
   return (
     <span className="cn-provider" title={provider.name}>

@@ -149,6 +149,16 @@ export function toPage(value: unknown, media?: Media): Page<TitleCard> {
   return { page: num(raw.page) ?? 1, totalPages: Math.min(500, num(raw.total_pages) ?? 1), results }
 }
 
+/** The people among `search/multi` results, best known first as TMDB orders them. */
+export function toPersonResults(value: unknown): Array<{ id: number; name: string; profile: string | null }> {
+  return arr(obj(value).results).flatMap((item) => {
+    const raw = obj(item)
+    const id = num(raw.id)
+    const name = str(raw.name)
+    return raw.media_type === 'person' && id !== null && name ? [{ id, name, profile: image(raw.profile_path) }] : []
+  })
+}
+
 export function toGenres(value: unknown): Genre[] {
   return arr(obj(value).genres).flatMap((item) => {
     const raw = obj(item)

@@ -1,0 +1,11 @@
+{
+  "cinema": [
+    { "id": "film", "label": "Film card", "labelKey": "fence.examples.film", "code": "film: Sintel (2010)" },
+    { "id": "series", "label": "Series card", "labelKey": "fence.examples.series", "code": "series: Pioneer One\nshow:\n  - facts\n  - overview\n  - crew\n  - where" },
+    { "id": "episode", "label": "Episode", "labelKey": "fence.examples.episode", "code": "series: Pioneer One\nseason: 1\nepisode: 1" },
+    { "id": "person", "label": "Person", "labelKey": "fence.examples.person", "code": "person: Colin Levy" },
+    { "id": "posters", "label": "Posters", "labelKey": "fence.examples.posters", "code": "titles:\n  - Big Buck Bunny (2008)\n  - Sintel (2010)\n  - Tears of Steel (2012)\nstyle: poster" },
+    { "id": "inline", "label": "Inline title", "labelKey": "fence.examples.inline", "code": "film: Big Buck Bunny\nstyle: inline" },
+    { "id": "myList", "label": "My list", "labelKey": "fence.examples.myList", "code": "list: my list\nstyle: poster\nlimit: 12" }
+  ]
+}

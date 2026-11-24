@@ -15,6 +15,28 @@ Films and series for Valley: a catalogue from [TMDB](https://www.themoviedb.org)
 - **Play** opens the local file in Valley's video viewer. Episodes the library holds are marked and play from the episode list.
 - **Identify**: Cinema looks each library title up on TMDB once. When it is wrong or missing, open the title (or Not identified), search and pick the right one; a picked match is never replaced automatically.
 
+## Code block
+
+A ` ```cinema ` block draws films, series, episodes and people from TMDB in a note. A click opens the title in Cinema (⌘-click: a new tab); cards also offer Play (when the library has it), Open in Cinema, My list and Trailer.
+
+```cinema
+film: Sintel (2010)
+```
+
+| Key | Meaning |
+| --- | --- |
+| `film:` / `series:` / `title:` or a bare first line | The title to search for; `Name (Year)` or `year:` narrows it. `title:` searches films and series. |
+| `id:` with `type: film` or `series`, or `movie/45745`, `series/37680` | A TMDB id instead of a search. |
+| `season:` + `episode:` | With a series: one episode (still, air date, runtime, overview, Play). |
+| `person:` | A person: portrait, department, birth, Known for, biography. |
+| `titles:` (a list), `films:`, `series:` (lists) | Several titles; each line a name, `Name (Year)` or an id path. |
+| `list: my list` | Your watchlist; `type:` filters films or series. Drawn without a TMDB key in `poster` or `inline` style. |
+| `style:` | `card` (default for one title), `poster` (default for lists) or `inline` (a small chip in the text). |
+| `show:` (a list or comma-separated) | Card lines: `facts`, `tagline`, `overview`, `genres`, `crew`, `cast`, `where` (where to watch in your region, JustWatch via TMDB). Default: facts, overview, genres, crew, cast. |
+| `limit:` | At most this many titles of a list (1–40). |
+
+Blocks with catalogue data end with the TMDB attribution; inline chips carry it in their tooltip. Without a TMDB key a block says so and opens Settings.
+
 ## Settings
 
 - **TMDB API key**: a free API key (32 characters) or API read access token from themoviedb.org → Settings → API. It is tried against TMDB before it is kept, stored in Valley's credential store and only ever sent to `api.themoviedb.org`. Without it the library still works.

@@ -3,7 +3,7 @@
  * and the films and episodes of the user's own library folder.
  *
  * Views: `cinema.panel` (left_sidebar), `cinema.page` (main_workspace) and
- * `cinema.settings`. The library comes from one scoped index observation of
+ * `cinema.settings`, plus the ```cinema``` code block. The library comes from one scoped index observation of
  * the library folder; TMDB requests, images and library posters come from the
  * backend.
  */
@@ -18,6 +18,7 @@ import { Page } from './ui/Page'
 import { Settings } from './ui/Settings'
 import { registerProperties } from './ui/Properties'
 import { registerFooter } from './ui/footer'
+import { registerCinemaFence } from './ui/Fence'
 
 export function register(api: ValleyPluginApi): () => Promise<void> {
   initRuntime(api)
@@ -30,6 +31,7 @@ export function register(api: ValleyPluginApi): () => Promise<void> {
   const offCommands = registerCommands(api)
   const offProperties = registerProperties(api)
   const offFooter = registerFooter(api)
+  const offFence = registerCinemaFence()
   const offUnload = api.runtime.onBeforeUnload(() => store.persistence.flush())
   let disposal: Promise<void> | undefined
   return () => {
@@ -37,6 +39,7 @@ export function register(api: ValleyPluginApi): () => Promise<void> {
     offCommands()
     offProperties()
     offFooter()
+    offFence()
     offUnload()
     disposeStyles()
     disposal = disposeStore()
