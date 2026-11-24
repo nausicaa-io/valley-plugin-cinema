@@ -172,7 +172,7 @@ function LibrarySummary(): ReactElement {
   const size = items.reduce((total, item) => total + item.files.reduce((sum, file) => sum + (file.size ?? 0), 0), 0)
   return (
     <>
-      <Heading>{uiText('mode.library')}</Heading>
+      <Heading>{uiText('nav.downloads')}</Heading>
       <Rows rows={[
         [uiText('library.all'), String(items.length)],
         [uiText('library.movie'), String(items.filter((item) => item.kind === 'movie').length)],
@@ -182,7 +182,7 @@ function LibrarySummary(): ReactElement {
         [uiText('properties.size'), formatSize(size)],
         [uiText('settings.libraryPath.title'), <span className="cn-props-path" title={store.settings.libraryPath}>{store.settings.libraryPath || '—'}</span>]
       ]} />
-      <Heading>{uiText('mode.catalogue')}</Heading>
+      <Heading>{uiText('properties.catalogue')}</Heading>
       <Rows rows={[
         [uiText('nav.myList'), String(store.state.myList.length)],
         ['TMDB', store.credential === 'ok' ? uiText('settings.key.stateOk') : uiText('settings.key.stateAbsent')],

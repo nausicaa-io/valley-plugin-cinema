@@ -2,7 +2,7 @@ import { createIndexObserver, type ValleyPluginApi } from '@valley/plugin-sdk'
 import { EMPTY_LIBRARY, buildLibrary, normalizeFolder, type Library, type LocalItem } from '../model/library'
 import { bestMatch, toPage, type Media, type EpisodeDetail, type PersonDetail, type TitleCard, type TitleDetail } from '../model/tmdb'
 import { titleKey, toSaved, toggleListed, type CinemaState, type Match, type SavedTitle } from '../model/state'
-import { normalizeSettings, type CinemaSettings, type LibraryMode } from '../model/settings'
+import { normalizeSettings, type CinemaSettings } from '../model/settings'
 import { createPersistence, type Persistence } from './persistence'
 import { createTmdbClient, type TmdbClient } from './tmdbClient'
 import { MAIN_INSTANCE, Navigator, TAB_ROUTES_MAX, normalizeTabRoutes, sameRoute, type Route } from './navigation'
@@ -144,13 +144,6 @@ export class CinemaStore {
     if (this.loaded.get(key) === value) return
     this.loaded.set(key, value)
     if (this.loaded.size > 100) this.loaded.delete(this.loaded.keys().next().value!)
-    this.bump()
-  }
-
-  setMode(mode: LibraryMode): void {
-    if (mode === this.settings.libraryMode) return
-    this.settings = { ...this.settings, libraryMode: mode }
-    void this.api.settings.set('libraryMode', mode).catch(() => {})
     this.bump()
   }
 

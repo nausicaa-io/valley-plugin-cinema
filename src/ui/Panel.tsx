@@ -3,10 +3,8 @@ import { React, api } from '../runtime'
 import { uiText } from '../localization'
 import { MAIN_INSTANCE, sameRoute, type Route } from '../data/navigation'
 import { toGenres } from '../model/tmdb'
-import type { LocalItem } from '../model/library'
 import { isNewTab, useAsync, useStore } from './hooks'
-import { routeOf } from './parts'
-import { Bookmark, Clapper, Film, Folder, Grid, Home, Question, Search, Settings, Tag, Tv, X } from './icons'
+import { Bookmark, Download, Film, Home, Search, Tag, Tv, X } from './icons'
 
 function Row({ icon, label, count, route, active, onClick }: { icon: ReactNode; label: string; count?: number; route?: Route; active: boolean; onClick?: (event: ReactMouseEvent) => void }): ReactElement {
   const store = useStore()
@@ -27,30 +25,13 @@ function SectionTitle({ children }: { children: ReactNode }): ReactElement {
   return <div className="cn-nav-section">{children}</div>
 }
 
-function LocalRow({ item, active }: { item: LocalItem; active: boolean }): ReactElement {
-  const store = useStore()
-  const match = store.match(item)
-  const route: Route = match ? routeOf(match) : { page: 'local', key: item.key }
-  const year = match?.year || (item.year ? String(item.year) : '')
-  return (
-    <Row
-      icon={match === null ? <Question /> : item.kind === 'tv' ? <Tv /> : <Film />}
-      label={`${match?.title ?? item.title}${year ? ` (${year})` : ''}`}
-      count={item.kind === 'tv' ? item.files.length : undefined}
-      route={route}
-      active={active}
-    />
-  )
-}
-
 /**
- * Cinema's left sidebar: the Catalogue | Library switch, a search field and the
- * places of the chosen side (catalogue pages and genres, or the library's
- * filters and titles). Rows open in the focused Cinema tab; ⌘-click opens a new one.
+ * Cinema's left sidebar: the plugin name with the open-page button, a search
+ * field and the places: Home, Films, Series, My list, Downloads (the library
+ * folder) and the genres. Rows open in the focused Cinema tab; ⌘-click opens a new one.
  */
 export function Panel(): ReactElement {
   const store = useStore()
-  const mode = store.settings.libraryMode
   const [query, setQuery] = React.useState('')
   const active = api.getState().activePluginTab
   const focused = active?.pluginId === api.pluginId ? active.instanceId ?? MAIN_INSTANCE : store.navigation.lastFocused ?? MAIN_INSTANCE
@@ -58,38 +39,26 @@ export function Panel(): ReactElement {
   React.useEffect(() => api.subscribeState(['activePluginTab'], () => refresh((value) => value + 1)), [])
   const current = active?.pluginId === api.pluginId ? store.navigation.route(focused) : null
   const is = (route: Route): boolean => current !== null && sameRoute(current, route)
-  const genres = useAsync(mode === 'catalogue' && store.credential === 'ok' ? 'panel-genres' : null, async () => {
+  const genres = useAsync(store.credential === 'ok' ? 'panel-genres' : null, async () => {
     const [movie, tv] = await Promise.all([store.tmdb.get('genre/movie/list'), store.tmdb.get('genre/tv/list')])
     return { movie: toGenres(movie), tv: toGenres(tv) }
   })
-  const needle = query.trim().toLowerCase()
-  const items = store.library.items.filter((item) => !needle || item.title.toLowerCase().includes(needle) || (store.match(item)?.title.toLowerCase().includes(needle) ?? false))
-  const counts = {
-    all: store.library.items.length,
-    movie: store.library.items.filter((item) => item.kind === 'movie').length,
-    tv: store.library.items.filter((item) => item.kind === 'tv').length,
-    unmatched: store.library.items.filter((item) => !store.match(item)).length
-  }
 
   const submit = (): void => {
-    if (mode === 'catalogue' && query.trim()) store.go({ page: 'search', query: query.trim() })
-  }
-  const switchMode = (next: 'catalogue' | 'library'): void => {
-    store.setMode(next)
-    setQuery('')
-    if (current?.page === 'home') store.navigation.reset(focused, { page: 'home' })
+    if (query.trim()) store.go({ page: 'search', query: query.trim() })
   }
 
   return (
     <div className="cn-panel">
-      <div className="panel-header cn-panel-header">
-        <div className="cn-mode" role="tablist" aria-label={uiText('mode.label')}>
-          <button type="button" role="tab" aria-selected={mode === 'catalogue'} className={`cn-mode-btn${mode === 'catalogue' ? ' active' : ''}`} onClick={() => switchMode('catalogue')}><Clapper />{uiText('mode.catalogue')}</button>
-          <button type="button" role="tab" aria-selected={mode === 'library'} className={`cn-mode-btn${mode === 'library' ? ' active' : ''}`} onClick={() => switchMode('library')}><Folder />{uiText('mode.library')}</button>
-        </div>
-        <div className="panel-toolbar cn-panel-tools">
-          <button type="button" className="panel-tool-btn" aria-label={uiText('nav.settings')} title={uiText('nav.settings')} onClick={() => api.workspace.openOwnSettings()}><Settings /></button>
-        </div>
+      <div className="panel-header">
+        <span className="panel-title">{uiText('plugin.name')}</span>
+        <button
+          type="button"
+          className="plugin-open-page"
+          onClick={(event) => api.workspace.openMainTab(isNewTab(event) ? { newTab: true } : undefined)}
+          aria-label={uiText('command.open')}
+          title={uiText('command.open')}
+        />
       </div>
       <div className="search-field-row">
         <div className="search-field">
@@ -98,8 +67,8 @@ export function Panel(): ReactElement {
             className="search-field-input"
             type="search"
             value={query}
-            placeholder={mode === 'catalogue' ? uiText('search.placeholder') : uiText('search.placeholderLibrary')}
-            aria-label={mode === 'catalogue' ? uiText('search.placeholder') : uiText('search.placeholderLibrary')}
+            placeholder={uiText('search.placeholder')}
+            aria-label={uiText('search.placeholder')}
             onChange={(event) => setQuery(event.currentTarget.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter') submit()
@@ -110,45 +79,26 @@ export function Panel(): ReactElement {
         </div>
       </div>
       <div className="cn-nav">
-        {mode === 'catalogue' ? (
+        <Row icon={<Home />} label={uiText('nav.home')} route={{ page: 'home' }} active={is({ page: 'home' })} />
+        <Row icon={<Film />} label={uiText('nav.movies')} route={{ page: 'browse', media: 'movie' }} active={is({ page: 'browse', media: 'movie' })} />
+        <Row icon={<Tv />} label={uiText('nav.series')} route={{ page: 'browse', media: 'tv' }} active={is({ page: 'browse', media: 'tv' })} />
+        <Row icon={<Bookmark />} label={uiText('nav.myList')} count={store.state.myList.length} route={{ page: 'myList' }} active={is({ page: 'myList' })} />
+        <Row icon={<Download />} label={uiText('nav.downloads')} count={store.library.items.length} route={{ page: 'downloads' }} active={is({ page: 'downloads' })} />
+        {store.credential !== 'ok' && store.credential !== 'checking' && (
+          <button type="button" className="cn-nav-note" onClick={() => api.workspace.openOwnSettings()}>{uiText('credential.panel')}</button>
+        )}
+        {genres.status === 'ready' && (
           <>
-            <Row icon={<Home />} label={uiText('nav.home')} route={{ page: 'home' }} active={is({ page: 'home' })} />
-            <Row icon={<Film />} label={uiText('nav.movies')} route={{ page: 'browse', media: 'movie' }} active={is({ page: 'browse', media: 'movie' })} />
-            <Row icon={<Tv />} label={uiText('nav.series')} route={{ page: 'browse', media: 'tv' }} active={is({ page: 'browse', media: 'tv' })} />
-            <Row icon={<Bookmark />} label={uiText('nav.myList')} count={store.state.myList.length} route={{ page: 'myList' }} active={is({ page: 'myList' })} />
-            {store.credential !== 'ok' && store.credential !== 'checking' && (
-              <button type="button" className="cn-nav-note" onClick={() => api.workspace.openOwnSettings()}>{uiText('credential.panel')}</button>
-            )}
-            {genres.status === 'ready' && (
-              <>
-                <SectionTitle>{uiText('nav.movieGenres')}</SectionTitle>
-                {genres.value.movie.map((genre) => {
-                  const route: Route = { page: 'genre', media: 'movie', genre: genre.id, name: genre.name }
-                  return <Row key={`m${genre.id}`} icon={<Tag />} label={genre.name} route={route} active={is(route)} />
-                })}
-                <SectionTitle>{uiText('nav.seriesGenres')}</SectionTitle>
-                {genres.value.tv.map((genre) => {
-                  const route: Route = { page: 'genre', media: 'tv', genre: genre.id, name: genre.name }
-                  return <Row key={`t${genre.id}`} icon={<Tag />} label={genre.name} route={route} active={is(route)} />
-                })}
-              </>
-            )}
-          </>
-        ) : (
-          <>
-            <Row icon={<Home />} label={uiText('nav.home')} route={{ page: 'home' }} active={is({ page: 'home' })} />
-            <Row icon={<Grid />} label={uiText('library.all')} count={counts.all} route={{ page: 'library', filter: 'all' }} active={is({ page: 'library', filter: 'all' })} />
-            <Row icon={<Film />} label={uiText('library.movie')} count={counts.movie} route={{ page: 'library', filter: 'movie' }} active={is({ page: 'library', filter: 'movie' })} />
-            <Row icon={<Tv />} label={uiText('library.tv')} count={counts.tv} route={{ page: 'library', filter: 'tv' }} active={is({ page: 'library', filter: 'tv' })} />
-            {counts.unmatched > 0 && <Row icon={<Question />} label={uiText('library.unmatched')} count={counts.unmatched} route={{ page: 'library', filter: 'unmatched' }} active={is({ page: 'library', filter: 'unmatched' })} />}
-            <Row icon={<Bookmark />} label={uiText('nav.myList')} count={store.state.myList.length} route={{ page: 'myList' }} active={is({ page: 'myList' })} />
-            <SectionTitle>{uiText('library.titles')}</SectionTitle>
-            {items.map((item) => {
-              const match = store.match(item)
-              const route: Route = match ? routeOf(match) : { page: 'local', key: item.key }
-              return <LocalRow key={item.key} item={item} active={is(route)} />
+            <SectionTitle>{uiText('nav.movieGenres')}</SectionTitle>
+            {genres.value.movie.map((genre) => {
+              const route: Route = { page: 'genre', media: 'movie', genre: genre.id, name: genre.name }
+              return <Row key={`m${genre.id}`} icon={<Tag />} label={genre.name} route={route} active={is(route)} />
             })}
-            {!items.length && <div className="cn-nav-empty">{store.indexStatus === 'loading' ? uiText('library.loading') : needle ? uiText('search.none') : uiText('library.emptyTitle')}</div>}
+            <SectionTitle>{uiText('nav.seriesGenres')}</SectionTitle>
+            {genres.value.tv.map((genre) => {
+              const route: Route = { page: 'genre', media: 'tv', genre: genre.id, name: genre.name }
+              return <Row key={`t${genre.id}`} icon={<Tag />} label={genre.name} route={route} active={is(route)} />
+            })}
           </>
         )}
       </div>

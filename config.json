@@ -41,23 +41,6 @@
         "descriptionKey": "settings.libraryPath.description"
       },
       {
-        "key": "libraryMode",
-        "label": "Library mode",
-        "labelKey": "settings.libraryMode.title",
-        "type": "custom",
-        "settingsVisible": false,
-        "default": "catalogue",
-        "description": "Whether the sidebar shows the TMDB catalogue or your own library.",
-        "descriptionKey": "settings.libraryMode.description",
-        "schema": {
-          "type": "string",
-          "enum": [
-            "catalogue",
-            "library"
-          ]
-        }
-      },
-      {
         "key": "region",
         "label": "Region",
         "labelKey": "settings.region.title",

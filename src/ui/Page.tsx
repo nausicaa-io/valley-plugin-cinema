@@ -14,23 +14,24 @@ import { PersonPage } from './PersonPage'
 import { EpisodePage } from './EpisodePage'
 import { TrailerOverlay } from './Trailer'
 import { episodeCode } from './format'
-import { Bookmark, Clapper, Film, Folder, Home, Play, Search, Settings, Tag, Tv, User, X } from './icons'
+import { Bookmark, Clapper, Download, Film, Folder, Home, Play, Search, Settings, Tag, Tv, User, X } from './icons'
 
 const SEARCH_DELAY_MS = 300
 
 const errorText = (code: string): string => (code === 'UNAUTHORIZED' || code === 'NOT_FOUND' || code === 'NO_CREDENTIAL' ? uiText(`error.${code}`) : uiText('error.generic'))
 
 /** Title and icon of a route, for the header and the tab. */
-function routeLabel(route: Route, mode: 'catalogue' | 'library'): { title: string; icon: ReactNode } {
+function routeLabel(route: Route): { title: string; icon: ReactNode } {
   switch (route.page) {
-    case 'home': return mode === 'library' ? { title: uiText('mode.library'), icon: <Folder /> } : { title: uiText('plugin.name'), icon: <Clapper /> }
+    case 'home': return { title: uiText('plugin.name'), icon: <Clapper /> }
     case 'browse': return route.media === 'tv' ? { title: uiText('nav.series'), icon: <Tv /> } : { title: uiText('nav.movies'), icon: <Film /> }
     case 'genre': return { title: route.name, icon: <Tag /> }
     case 'shelf': return { title: uiText(shelfById(route.shelf)?.label ?? 'plugin.name'), icon: <Clapper /> }
     case 'search': return { title: route.query ? uiText('search.resultsFor', { query: route.query }) : uiText('search.title'), icon: <Search /> }
     case 'myList': return { title: uiText('nav.myList'), icon: <Bookmark /> }
+    case 'downloads': return { title: uiText('nav.downloads'), icon: <Download /> }
     case 'library': return { title: uiText(`library.${route.filter}`), icon: <Folder /> }
-    case 'local': return { title: uiText('mode.library'), icon: <Folder /> }
+    case 'local': return { title: uiText('nav.downloads'), icon: <Download /> }
     case 'title': return { title: '', icon: route.media === 'tv' ? <Tv /> : <Film /> }
     case 'person': return { title: '', icon: <User /> }
     case 'episode': return { title: '', icon: <Tv /> }
@@ -148,7 +149,7 @@ function NeedsCredential(): ReactElement {
         action={(
           <div className="cn-empty-actions">
             <Button primary icon={<Settings />} onClick={() => api.workspace.openOwnSettings()}>{uiText('credential.open')}</Button>
-            <Button icon={<Folder />} onClick={() => store.setMode('library')}>{uiText('credential.library')}</Button>
+            <Button icon={<Download />} onClick={(event) => store.go({ page: 'downloads' }, { newTab: isNewTab(event) })}>{uiText('credential.library')}</Button>
           </div>
         )}
       >
@@ -177,7 +178,7 @@ function CatalogueHome(): ReactElement {
           </Shelf>
         )}
         {localMatched.length > 0 && (
-          <Shelf title={uiText('shelf.fromLibrary')} onMore={(event) => store.go({ page: 'library', filter: 'all' }, { newTab: isNewTab(event) })}>
+          <Shelf title={uiText('shelf.fromLibrary')} onMore={(event) => store.go({ page: 'downloads' }, { newTab: isNewTab(event) })}>
             {[...localMatched].sort((a, b) => b.addedAt - a.addedAt).slice(0, 20).map((item) => <LocalCard key={item.key} item={item} />)}
           </Shelf>
         )}
@@ -340,10 +341,10 @@ function SearchPage({ query }: { query: string }): ReactElement {
 
 function RouteView({ route, instanceId, onTitle }: { route: Route; instanceId: string; onTitle: (title: string) => void }): ReactElement {
   const store = useStore()
-  const catalogue = route.page === 'browse' || route.page === 'genre' || route.page === 'shelf' || (route.page === 'home' && store.settings.libraryMode === 'catalogue')
+  const catalogue = route.page === 'browse' || route.page === 'genre' || route.page === 'shelf' || route.page === 'home'
   if (catalogue && store.credential !== 'ok') return <NeedsCredential />
   switch (route.page) {
-    case 'home': return store.settings.libraryMode === 'library' ? <LibraryHome /> : <CatalogueHome />
+    case 'home': return <CatalogueHome />
     case 'browse': return <BrowsePage media={route.media} />
     case 'genre': return <PagedGrid source={genreSource(route.media, route.genre, store.settings.region)} />
     case 'shelf': {
@@ -352,6 +353,7 @@ function RouteView({ route, instanceId, onTitle }: { route: Route; instanceId: s
     }
     case 'search': return <SearchPage query={route.query} />
     case 'myList': return <MyListPage />
+    case 'downloads': return <LibraryHome />
     case 'library': return <LibraryPage filter={route.filter} />
     case 'local': return <LocalPage itemKey={route.key} instanceId={instanceId} />
     case 'title': return <TitlePage media={route.media} id={route.id} onTitle={onTitle} />
@@ -379,7 +381,7 @@ export function Page({ instanceId: rawInstance, navigation }: MainWorkspaceViewP
   const [query, setQuery] = React.useState(route.page === 'search' ? route.query : '')
   const scroller = React.useRef<HTMLDivElement>(null)
   const routeKey = JSON.stringify(route)
-  const label = routeLabel(route, store.settings.libraryMode)
+  const label = routeLabel(route)
   const title = route.page === 'title' || route.page === 'person' || route.page === 'episode' ? detailTitle || knownTitle(store, route) : route.page === 'local' ? store.library.byKey.get(route.key)?.title ?? label.title : label.title
 
   React.useEffect(() => { store.navigation.focus(instanceId) })

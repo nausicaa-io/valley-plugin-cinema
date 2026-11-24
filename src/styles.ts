@@ -9,15 +9,6 @@ export const CSS = `
 
 /* ---- Left sidebar ---- */
 .cn-panel { display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden; }
-.cn-panel-header { gap:var(--space-1); }
-.cn-mode { display:flex; flex:1; min-width:0; gap:2px; padding:2px; border-radius:var(--shell-control-radius, 6px); background:var(--container-color-light); }
-.cn-mode-btn { flex:1; min-width:0; display:flex; align-items:center; justify-content:center; gap:5px; height:calc(var(--search-field-height, 26px) - 4px);
-  padding:0 8px; border:none; border-radius:calc(var(--shell-control-radius, 6px) - 2px); background:transparent; color:var(--text-secondary);
-  font:inherit; font-size:var(--small-font-size); font-weight:var(--font-semi-bold, 600); cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.cn-mode-btn svg { width:13px; height:13px; flex:none; }
-.cn-mode-btn:hover { color:var(--title-color); }
-.cn-mode-btn.active { background:var(--surface-color-alt); color:var(--title-color); }
-.cn-panel-tools { flex:none; }
 .cn-nav { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:4px 5px 12px; display:flex; flex-direction:column; gap:1px; }
 .cn-nav-row { display:flex; align-items:center; gap:8px; flex:none; height:28px; box-sizing:border-box; padding:0 8px 0 7px; border:none; border-radius:var(--radius-sm);
   background:transparent; color:var(--text-secondary); font:inherit; font-size:var(--small-font-size); text-align:left; cursor:pointer; }

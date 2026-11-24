@@ -12,6 +12,7 @@ export type Route =
   | { page: 'person'; id: number }
   | { page: 'episode'; id: number; season: number; episode: number }
   | { page: 'myList' }
+  | { page: 'downloads' }
   | { page: 'library'; filter: 'all' | 'movie' | 'tv' | 'unmatched' }
   | { page: 'local'; key: string }
 
@@ -35,6 +36,7 @@ export function normalizeRoute(value: unknown): Route | null {
   switch (raw.page) {
     case 'home': return { page: 'home' }
     case 'myList': return { page: 'myList' }
+    case 'downloads': return { page: 'downloads' }
     case 'browse': return isMedia(raw.media) ? { page: 'browse', media: raw.media } : null
     case 'genre': return isMedia(raw.media) && positiveId(raw.genre) && text(raw.name, 100) ? { page: 'genre', media: raw.media, genre: raw.genre, name: raw.name } : null
     case 'shelf': return text(raw.shelf, 60) ? { page: 'shelf', shelf: raw.shelf } : null

@@ -102,10 +102,10 @@ describe('Cinema page', () => {
     const { store, calls } = setup('absent')
     render(<Page navigation={navigation} />)
     expect(await screen.findByText('Connect TMDB')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /Show my library/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Show my downloads/ }))
     expect((await screen.findAllByText('Recently added')).length).toBe(2)
     expect(screen.getAllByText('Home Video').length).toBeGreaterThan(0)
-    expect(store.settings.libraryMode).toBe('library')
+    expect(store.navigation.route('main')).toEqual({ page: 'downloads' })
     expect(calls.some((call) => call.method === 'tmdb.get')).toBe(false)
   })
 
@@ -125,16 +125,21 @@ describe('Cinema page', () => {
 })
 
 describe('Cinema sidebar', () => {
-  it('switches between the catalogue and the library', async () => {
+  it('shows the name, the open-page button and Downloads under My list with its count', async () => {
     const { store } = setup()
     render(<Panel />)
     expect(await screen.findByText('Film genres')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('tab', { name: /Library/ }))
-    expect(store.settings.libraryMode).toBe('library')
-    expect(await screen.findByText('All titles')).toBeInTheDocument()
-    expect(screen.getByText('Home Video (2023)')).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Search your library'), { target: { value: 'pioneer' } })
-    expect(screen.queryByText('Home Video (2023)')).toBeNull()
+    expect(screen.queryByRole('tab')).toBeNull()
+    expect(screen.getByText('Cinema')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Cinema' }))
+    expect(mock!.api.workspace.openMainTab).toHaveBeenCalled()
+    const rows = screen.getAllByRole('button').filter((button) => button.classList.contains('cn-nav-row')).map((button) => button.title)
+    expect(rows.slice(0, 5)).toEqual(['Home', 'Films', 'Series', 'My list', 'Downloads'])
+    const downloads = screen.getByTitle('Downloads')
+    await waitFor(() => expect(downloads.querySelector('.cn-nav-count')?.textContent).toBe(String(store.library.items.length)))
+    expect(store.library.items.length).toBeGreaterThan(0)
+    fireEvent.click(downloads)
+    expect(store.navigation.route('main')).toEqual({ page: 'downloads' })
   })
 })
 

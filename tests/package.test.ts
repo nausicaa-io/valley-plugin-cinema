@@ -48,7 +48,7 @@ describe('package declarations', () => {
     const dispose = register(mock.api)
     for (const view of [config.uiSlots.left_sidebar, config.uiSlots.main_workspace, config.settingsView]) expect(mock.api.registerView).toHaveBeenCalledWith(view, expect.any(Function))
     const ids = mock.commands.map((command) => command.id).sort()
-    expect(ids).toEqual(['open', 'show', 'show-catalogue', 'show-library'])
+    expect(ids).toEqual(['open', 'show', 'show-library'])
     expect(ids).toContain(config.panelCommand)
     for (const command of mock.commands) {
       expect(catalogs.en[command.labelKey!]).toBe(command.label)
