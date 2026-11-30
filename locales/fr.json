@@ -50,6 +50,8 @@
   "footer.year": "Année",
   "grid.loading": "Chargement…",
   "grid.more": "Charger plus",
+  "grid.none": "Aucun résultat",
+  "grid.noneDescription": "Aucun film ni aucune série ne correspond à ces filtres.",
   "library.all": "Tous les titres",
   "library.emptyDescription": "Placez des vidéos dans {{folder}} : films en « Titre (Année).mkv », séries en « Série/Saison 1/Série S01E01.mkv ».",
   "library.emptyTitle": "Pas encore de films ni d’épisodes",

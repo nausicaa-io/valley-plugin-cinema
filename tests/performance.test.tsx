@@ -50,6 +50,7 @@ function setup(options: { delay?: number } = {}) {
         if (payload.path.startsWith('genre/')) return { genres: [{ id: 16, name: 'Animation' }, { id: 35, name: 'Comedy' }] }
         if (payload.path.startsWith('search/')) return { results: payload.query.query === 'Sintel' ? [card(45745)] : [] }
         if (/^movie\/\d+$/.test(payload.path)) return { ...card(Number(payload.path.slice(6))), genres: [], credits: { cast: [], crew: [] } }
+        if (payload.query.with_genres === '99') return { page: 1, total_pages: 1, results: [] }
         const page = Number(payload.query.page ?? 1)
         // Answers arrive as the backend sends them since 30 Nov: the body as a binary string.
         return atob(b64({ page, total_pages: 3, results: Array.from({ length: 20 }, (_, index) => card(page * 100 + index)) }))
@@ -324,6 +325,18 @@ describe('lists', () => {
     expect(comedy()).toHaveLength(1)
     fireEvent.click(chip)
     expect(comedy()).toHaveLength(1)
+  })
+})
+
+describe('empty lists', () => {
+  it('says in the middle of the page that nothing was found, instead of loading cards forever', async () => {
+    const { store } = setup()
+    store.go({ page: 'genre', media: 'movie', genres: [{ id: 99, name: 'Documentary' }] })
+    render(<Page navigation={{ setController: vi.fn() }} />)
+    expect(await screen.findByRole('heading', { name: 'Nothing found' })).toBeInTheDocument()
+    expect(screen.getByText('No film or series matches these filters.')).toBeInTheDocument()
+    expect(document.querySelector('.cn-card-loading')).toBeNull()
+    expect(document.querySelector('.cn-empty')).not.toBeNull()
   })
 })
 

@@ -50,6 +50,8 @@
   "footer.year": "年份",
   "grid.loading": "正在加载…",
   "grid.more": "加载更多",
+  "grid.none": "未找到内容",
+  "grid.noneDescription": "没有符合这些筛选条件的电影或剧集。",
   "library.all": "全部标题",
   "library.emptyDescription": "将视频文件放入 {{folder}}：电影命名为“标题 (年份).mkv”，剧集命名为“剧名/Season 1/剧名 S01E01.mkv”。",
   "library.emptyTitle": "还没有电影或剧集",

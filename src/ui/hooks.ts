@@ -174,7 +174,7 @@ function prefetchPage(store: CinemaStore, source: PageSource, page: number): voi
 }
 
 /** Every page loaded so far of a TMDB list, for grids with Load more. */
-export function usePagedTmdb(source: PageSource | null): { cards: TitleCard[]; loading: boolean; error: string | null; more: (() => void) | null } {
+export function usePagedTmdb(source: PageSource | null): { cards: TitleCard[]; loaded: boolean; loading: boolean; error: string | null; more: (() => void) | null } {
   const store = currentStore()
   const region = useRegion()
   const credential = useStoreValue((value) => value.credential)
@@ -231,7 +231,7 @@ export function usePagedTmdb(source: PageSource | null): { cards: TitleCard[]; l
     })
   }, [pages])
   const last = pages[pages.length - 1]
-  return { cards, loading, error, more: last && last.page < last.totalPages && !loading ? () => load(last.page + 1) : null }
+  return { cards, loaded: pages.length > 0, loading, error, more: last && last.page < last.totalPages && !loading ? () => load(last.page + 1) : null }
 }
 
 export const isNewTab = (event: { metaKey: boolean; ctrlKey: boolean; button?: number }): boolean => event.metaKey || event.ctrlKey || event.button === 1

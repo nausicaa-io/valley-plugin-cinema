@@ -50,6 +50,8 @@
   "footer.year": "Year",
   "grid.loading": "Loading…",
   "grid.more": "Load more",
+  "grid.none": "Nothing found",
+  "grid.noneDescription": "No film or series matches these filters.",
   "library.all": "All titles",
   "library.emptyDescription": "Put video files in {{folder}}: films as “Title (Year).mkv”, series as “Show/Season 1/Show S01E01.mkv”.",
   "library.emptyTitle": "No films or episodes yet",

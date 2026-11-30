@@ -253,7 +253,10 @@ function PagedGrid({ source, title }: { source: PageSource; title?: string }): R
   return (
     <div className="cn-body">
       {title && <h2 className="cn-section-title">{title}</h2>}
-      {paged.error && !paged.cards.length ? <Empty title={uiText('error.title')}>{errorText(paged.error)}</Empty> : (
+      {paged.error && !paged.cards.length ? <Empty title={uiText('error.title')}>{errorText(paged.error)}</Empty> : paged.loaded && !paged.cards.length ? (
+        // A list with no titles says so (30 Nov) instead of drawing loading cards forever.
+        <Empty title={uiText('grid.none')}>{uiText('grid.noneDescription')}</Empty>
+      ) : (
         <Grid>{paged.cards.length ? paged.cards.map((card) => <PosterCard key={`${card.media}:${card.id}`} title={card} />) : <LoadingCards count={12} />}</Grid>
       )}
       {paged.more && <div className="cn-more"><Button onClick={paged.more}>{uiText('grid.more')}</Button></div>}
