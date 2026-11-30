@@ -1,13 +1,14 @@
 import type { ReactElement, ReactNode } from 'react'
-import { METADATA_PANEL_SEGMENT_V1, type MetadataPanelSegmentContext, type ValleyPluginApi } from '@valley/plugin-sdk'
+import { METADATA_PANEL_SEGMENT_V1, type MetadataPanelSegment, type MetadataPanelSegmentContext, type ValleyPluginApi } from '@valley/plugin-sdk'
 import { React, api } from '../runtime'
 import { plural, uiText } from '../localization'
-import { useImage } from '../data/images'
+import { useImage, useImageState } from '../data/images'
 import { MAIN_INSTANCE, type Route } from '../data/navigation'
 import { ageOn, detailQuery, episodeQuery, knownForCredits, personQuery, toDetail, toEpisodeDetail, toPerson, toReviews, type CrewMember, type Media, type PersonCredit, type Provider, type Review, type TitleDetail } from '../model/tmdb'
 import { episodeFile, type LocalItem } from '../model/library'
+import { currentStore } from '../data/store'
 import { useAsync, useStore, type Async } from './hooks'
-import { fileLabel, playFile } from './parts'
+import { SkeletonLine, fileLabel, playFile } from './parts'
 import { formatRuntime } from './TitlePage'
 import { departmentLabel, episodeCode, formatDate, formatMoney, formatNumber, formatSize, languageName } from './format'
 import { External, Play, Star } from './icons'
@@ -77,7 +78,7 @@ function Note({ children }: { children: ReactNode }): ReactElement {
 
 function Waiting({ state }: { state: Async<unknown> | null }): ReactElement | null {
   if (!state) return <Note>{uiText('properties.connect')}</Note>
-  if (state.status === 'loading') return <api.ui.ContentLoader compact label={uiText('grid.loading')} />
+  if (state.status === 'loading') return <PropsSkeleton />
   if (state.status === 'error') return <Note>{state.code === 'NOT_FOUND' ? uiText('error.NOT_FOUND') : uiText('error.generic')}</Note>
   return null
 }
@@ -86,6 +87,21 @@ function Waiting({ state }: { state: Async<unknown> | null }): ReactElement | nu
 
 
 
+
+/** The panel's shape while it loads (30 Nov): a poster and title lines, then key/value rows. */
+function PropsSkeleton(): ReactElement {
+  return (
+    <div className="cn-props-skeleton" aria-busy="true" aria-label={uiText('grid.loading')}>
+      <div className="cn-props-header">
+        <span className="cn-props-poster cn-pending" />
+        <span className="cn-props-skeleton-lines"><SkeletonLine width="80%" height={15} /><SkeletonLine width="50%" height={11} /><SkeletonLine width="35%" height={11} /></span>
+      </div>
+      {[64, 48, 72, 56, 40, 60].map((width, index) => (
+        <div key={index} className="cn-props-skeleton-row"><SkeletonLine width={70} height={10} /><SkeletonLine width={`${width}%`} height={11} /></div>
+      ))}
+    </div>
+  )
+}
 
 function openUrl(url: string, event?: { metaKey: boolean; ctrlKey: boolean }): void {
   void api.files.openExternalUrl(url, event && (event.metaKey || event.ctrlKey) ? { newTab: true } : undefined)
@@ -152,10 +168,10 @@ function LocalSection({ item }: { item: LocalItem }): ReactElement {
 }
 
 function DetailHeader({ detail }: { detail: TitleDetail }): ReactElement {
-  const poster = useImage({ tmdb: detail.poster, size: 'w342' })
+  const { url: poster, pending: posterPending } = useImageState({ tmdb: detail.poster, size: 'w342' })
   return (
     <div className="cn-props-header">
-      <span className="cn-props-poster">{poster ? <img src={poster} alt="" draggable={false} /> : null}</span>
+      <span className={`cn-props-poster${posterPending ? ' cn-pending' : ''}`}>{poster ? <img src={poster} alt="" draggable={false} /> : null}</span>
       <span className="cn-props-title">
         <strong>{detail.title}</strong>
         {detail.tagline && <em>{detail.tagline}</em>}
@@ -334,8 +350,8 @@ function TitleDetails({ context, route }: { context: MetadataPanelSegmentContext
 }
 
 function Portrait({ path, name }: { path: string | null; name: string }): ReactElement {
-  const url = useImage({ tmdb: path, size: 'w185' })
-  return <span className="cn-props-portrait">{url ? <img src={url} alt="" draggable={false} /> : name.slice(0, 1)}</span>
+  const { url, pending } = useImageState({ tmdb: path, size: 'w185' })
+  return <span className={`cn-props-portrait${pending ? ' cn-pending' : ''}`}>{url ? <img src={url} alt="" draggable={false} /> : pending ? null : name.slice(0, 1)}</span>
 }
 
 /** A person in a list; a click opens their page in the Cinema tab (⌘-click: a new tab). */
@@ -353,11 +369,11 @@ function PersonRow({ id, name, role, profile }: { id: number; name: string; role
 /** A title in a list (a person's work); a click opens it. */
 function CreditRow({ credit }: { credit: PersonCredit }): ReactElement {
   const store = useStore()
-  const url = useImage({ tmdb: credit.poster, size: 'w92' })
+  const { url, pending } = useImageState({ tmdb: credit.poster, size: 'w92' })
   const open = (event: React.MouseEvent): void => store.go({ page: 'title', media: credit.media, id: credit.id }, { newTab: event.metaKey || event.ctrlKey || event.button === 1 })
   return (
     <button type="button" className="cn-props-person" onClick={open} onAuxClick={(event) => { if (event.button === 1) open(event) }} title={credit.title}>
-      <span className="cn-props-thumb">{url ? <img src={url} alt="" draggable={false} /> : null}</span>
+      <span className={`cn-props-thumb${pending ? ' cn-pending' : ''}`}>{url ? <img src={url} alt="" draggable={false} /> : null}</span>
       <span className="cn-props-person-text"><span className="cn-props-person-name">{credit.title}</span><span className="cn-props-person-role">{[credit.year, credit.roles.slice(0, 2).join(', ')].filter(Boolean).join(' · ')}</span></span>
     </button>
   )
@@ -462,13 +478,37 @@ function ReviewsSegment(context: MetadataPanelSegmentContext): ReactElement {
   )
 }
 
-/** Cinema's three Properties tabs for its main tabs: Details, Cast & crew, Reviews. */
+/**
+ * Cinema's Properties tabs for its main tabs: Details always; Cast & crew and
+ * Reviews only while the focused Cinema tab shows a title (30 Nov: on Home or a
+ * list they have nothing to show, so their icons are withdrawn, and they come
+ * back by themselves when a title opens).
+ */
 export function registerProperties(pluginApi: ValleyPluginApi): () => void {
-  const segments = [
-    { id: 'cinema.details', label: 'Details', labelKey: 'properties.tab.details', icon: SEGMENT_ICONS.details, render: (context: MetadataPanelSegmentContext) => <DetailsSegment {...context} /> },
+  const store = currentStore()
+  const provide = (segment: Omit<MetadataPanelSegment, 'pluginSurfaces'>): (() => void) => pluginApi.interop.extensions.provide(METADATA_PANEL_SEGMENT_V1, { ...segment, pluginSurfaces: ['main_workspace'] as 'main_workspace'[] })
+  const offDetails = provide({ id: 'cinema.details', label: 'Details', labelKey: 'properties.tab.details', icon: SEGMENT_ICONS.details, render: (context: MetadataPanelSegmentContext) => <DetailsSegment {...context} /> })
+  const titleSegments: Array<Omit<MetadataPanelSegment, 'pluginSurfaces'>> = [
     { id: 'cinema.cast', label: 'Cast & crew', labelKey: 'properties.tab.cast', icon: SEGMENT_ICONS.cast, render: (context: MetadataPanelSegmentContext) => <CastSegment {...context} /> },
     { id: 'cinema.reviews', label: 'Reviews', labelKey: 'properties.tab.reviews', icon: SEGMENT_ICONS.reviews, render: (context: MetadataPanelSegmentContext) => <ReviewsSegment {...context} /> }
   ]
-  const offs = segments.map((segment) => pluginApi.interop.extensions.provide(METADATA_PANEL_SEGMENT_V1, { ...segment, pluginSurfaces: ['main_workspace'] as 'main_workspace'[] }))
-  return () => { for (const off of offs) off() }
+  let offTitle: Array<() => void> | null = null
+  const reconcile = (): void => {
+    const active = pluginApi.getState().activePluginTab
+    if (active && active.pluginId !== pluginApi.pluginId) return
+    const instance = active?.instanceId ?? store.navigation.lastFocused ?? MAIN_INSTANCE
+    const wanted = titleOf(store.navigation.route(instance), store) !== null
+    if (wanted && !offTitle) offTitle = titleSegments.map(provide)
+    else if (!wanted && offTitle) { for (const off of offTitle) off(); offTitle = null }
+  }
+  reconcile()
+  const offStore = store.subscribe(reconcile)
+  const offState = pluginApi.subscribeState(['activePluginTab'], reconcile)
+  return () => {
+    offStore()
+    offState()
+    offDetails()
+    if (offTitle) for (const off of offTitle) off()
+    offTitle = null
+  }
 }

@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMockValleyApi } from '@valley/plugin-testkit'
 import type { MetadataPanelSegment } from '@valley/plugin-sdk'
@@ -72,7 +72,7 @@ function setup() {
           return { results: [] }
         })
       },
-      interop: { extensions: { provide: vi.fn((_contract: unknown, segment: MetadataPanelSegment) => { segments.push(segment); return () => {} }) } }
+      interop: { extensions: { provide: vi.fn((_contract: unknown, segment: MetadataPanelSegment) => { segments.push(segment); return () => { segments = segments.filter((entry) => entry !== segment) } }) } }
     } as never
   })
   initRuntime(mock.api)
@@ -88,12 +88,16 @@ const show = (id: string) => {
 }
 
 describe('Properties tabs', () => {
-  it('provides Details, Cast & crew and Reviews for Cinema tabs', () => {
-    setup()
+  it('provides Details always, and Cast & crew and Reviews only while a title is open', () => {
+    const { store } = setup()
+    expect(segments.map((segment) => segment.id)).toEqual(['cinema.details'])
+    act(() => { store.navigation.reset('main', { page: 'title', media: 'movie', id: 45745 }) })
     expect(segments.map((segment) => [segment.id, segment.label, segment.pluginSurfaces])).toEqual([
       ['cinema.details', 'Details', ['main_workspace']], ['cinema.cast', 'Cast & crew', ['main_workspace']], ['cinema.reviews', 'Reviews', ['main_workspace']]
     ])
     for (const segment of segments) expect(segment.icon).toMatch(/^data:image\/svg\+xml,/)
+    act(() => { store.navigation.reset('main', { page: 'home' }) })
+    expect(segments.map((segment) => segment.id)).toEqual(['cinema.details'])
   })
 
   it('summarises the library on a list page and describes the open title', async () => {

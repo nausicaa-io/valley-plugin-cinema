@@ -2,7 +2,7 @@ import type { ReactElement, ReactNode, MouseEvent as ReactMouseEvent } from 'rea
 import type { UiMenuItem } from '@valley/plugin-sdk'
 import { React, api } from '../runtime'
 import { plural, uiText } from '../localization'
-import { useImage } from '../data/images'
+import { useImageState } from '../data/images'
 import { currentStore } from '../data/store'
 import type { Route } from '../data/navigation'
 import type { LocalFile, LocalItem } from '../model/library'
@@ -38,8 +38,42 @@ function Placeholder({ title, kind }: { title: string; kind: 'movie' | 'tv' }): 
   )
 }
 
-function Art({ url, title, kind }: { url: string | null; title: string; kind: 'movie' | 'tv' }): ReactElement {
-  return url ? <img className="cn-art" src={url} alt="" draggable={false} /> : <Placeholder title={title} kind={kind} />
+function Art({ url, pending = false, title, kind }: { url: string | null; pending?: boolean; title: string; kind: 'movie' | 'tv' }): ReactElement {
+  if (url) return <img className="cn-art" src={url} alt="" draggable={false} />
+  return pending ? <span className="cn-pending" aria-hidden="true" /> : <Placeholder title={title} kind={kind} />
+}
+
+/** A round portrait: a quiet circle while it loads, the initial only when there is no photo (30 Nov). */
+export function PersonArt({ profile, name }: { profile: string | null; name: string }): ReactElement {
+  const { url, pending } = useImageState({ tmdb: profile, size: 'w185' })
+  return (
+    <span className={`cn-person-art${pending ? ' cn-pending' : ''}`}>
+      {url ? <img src={url} alt="" draggable={false} /> : pending ? null : <span>{name.slice(0, 1)}</span>}
+    </span>
+  )
+}
+
+/** Grey bars standing in for text while a page loads. */
+export function SkeletonLine({ width, height = 12 }: { width: number | string; height?: number }): ReactElement {
+  return <span className="cn-skel" style={{ width, height }} aria-hidden="true" />
+}
+
+/** The banner's shape while a title's details load, so nothing moves when they arrive. */
+export function HeroSkeleton(): ReactElement {
+  return (
+    <section className="cn-hero cn-hero-skeleton" aria-busy="true">
+      <span className="cn-hero-art cn-pending" aria-hidden="true" />
+      <div className="cn-hero-shade" aria-hidden="true" />
+      <div className="cn-hero-body">
+        <SkeletonLine width={70} height={11} />
+        <SkeletonLine width="min(340px, 70%)" height={34} />
+        <SkeletonLine width={180} height={12} />
+        <SkeletonLine width="min(560px, 100%)" height={12} />
+        <SkeletonLine width="min(500px, 92%)" height={12} />
+        <span className="cn-hero-actions"><SkeletonLine width={96} height={32} /><SkeletonLine width={96} height={32} /></span>
+      </div>
+    </section>
+  )
 }
 
 export function Rating({ value }: { value: number }): ReactElement | null {
@@ -65,7 +99,7 @@ async function openTitleMenu(event: ReactMouseEvent, title: CardTitle, local: Lo
 export function PosterCard({ title, wide = false, subtitle }: { title: CardTitle; wide?: boolean; subtitle?: string }): ReactElement {
   const store = useStore()
   const local = store.localFor(title.media, title.id)
-  const url = useImage(wide ? { tmdb: title.backdrop ?? title.poster, size: 'w780' } : { tmdb: title.poster, size: 'w342' })
+  const { url, pending } = useImageState(wide ? { tmdb: title.backdrop ?? title.poster, size: 'w780' } : { tmdb: title.poster, size: 'w342' })
   const listed = store.isListed(title)
   const open = (event: ReactMouseEvent): void => store.go(routeOf(title), { newTab: isNewTab(event) })
   return (
@@ -78,7 +112,7 @@ export function PosterCard({ title, wide = false, subtitle }: { title: CardTitle
       title={title.title}
     >
       <span className="cn-card-art">
-        <Art url={url} title={title.title} kind={title.media} />
+        <Art url={url} pending={pending} title={title.title} kind={title.media} />
         {(local || listed) && (
           <span className="cn-card-marks">
             {local && <span className="cn-mark" title={uiText('title.inLibrary')}><Folder /></span>}
@@ -104,9 +138,10 @@ function Folder(): ReactElement {
 export function LocalCard({ item }: { item: LocalItem }): ReactElement {
   const store = useStore()
   const match = store.match(item)
-  const tmdbUrl = useImage(match ? { tmdb: match.poster, size: 'w342' } : null)
-  const localUrl = useImage(!match?.poster ? { local: item.poster } : null)
-  const url = tmdbUrl ?? localUrl
+  const remote = useImageState(match ? { tmdb: match.poster, size: 'w342' } : null)
+  const own = useImageState(!match?.poster ? { local: item.poster } : null)
+  const url = remote.url ?? own.url
+  const pending = remote.pending || own.pending
   const route: Route = match ? routeOf(match) : { page: 'local', key: item.key }
   const open = (event: ReactMouseEvent): void => store.go(route, { newTab: isNewTab(event) })
   const menu = async (event: ReactMouseEvent): Promise<void> => {
@@ -124,7 +159,7 @@ export function LocalCard({ item }: { item: LocalItem }): ReactElement {
   return (
     <button type="button" className="cn-card" onClick={open} onAuxClick={(event) => { if (event.button === 1) open(event) }} onContextMenu={(event) => void menu(event)} title={match?.title ?? item.title}>
       <span className="cn-card-art">
-        <Art url={url} title={match?.title ?? item.title} kind={item.kind} />
+        <Art url={url} pending={pending} title={match?.title ?? item.title} kind={item.kind} />
         {match === null && <span className="cn-card-marks"><span className="cn-mark" title={uiText('local.unmatched')}><Question /></span></span>}
       </span>
       <span className="cn-card-title">{match?.title ?? item.title}</span>
@@ -211,12 +246,14 @@ export function Hero({ backdrop, localArt, title, facts, overview, tagline, acti
   actions?: ReactNode
   kind: 'movie' | 'tv'
 }): ReactElement {
-  const remote = useImage(backdrop ? { tmdb: backdrop, size: 'w1280' } : null)
-  const local = useImage(!backdrop && localArt ? { local: localArt } : null)
-  const url = remote ?? local
+  const remote = useImageState(backdrop ? { tmdb: backdrop, size: 'w1280' } : null)
+  const local = useImageState(!backdrop && localArt ? { local: localArt } : null)
+  const url = remote.url ?? local.url
+  // The banner keeps its full height while the art loads (30 Nov): no jump when it arrives.
+  const pending = remote.pending || local.pending
   return (
-    <section className={`cn-hero${url ? '' : ' cn-hero-plain'}`}>
-      {url && <img className="cn-hero-art" src={url} alt="" draggable={false} />}
+    <section className={`cn-hero${url || pending ? '' : ' cn-hero-plain'}`}>
+      {url ? <img className="cn-hero-art" src={url} alt="" draggable={false} /> : pending && <span className="cn-hero-art cn-pending" aria-hidden="true" />}
       <div className="cn-hero-shade" aria-hidden="true" />
       <div className="cn-hero-body">
         <span className="cn-hero-kind">{kind === 'tv' ? <Tv /> : <Film />}{kind === 'tv' ? uiText('media.tv') : uiText('media.movie')}</span>

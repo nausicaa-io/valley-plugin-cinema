@@ -1,10 +1,10 @@
 import type { ReactElement } from 'react'
 import { React, api } from '../runtime'
 import { uiText } from '../localization'
-import { useImage } from '../data/images'
+import { useImageState } from '../data/images'
 import { ageOn, knownForCredits, personQuery, toPerson, type PersonCredit, type PersonDetail } from '../model/tmdb'
 import { useAsync, useStore } from './hooks'
-import { Attribution, Empty, Grid, LoadingCards, PosterCard, Shelf } from './parts'
+import { Attribution, Empty, Grid, LoadingCards, PosterCard, Shelf, SkeletonLine } from './parts'
 import { departmentLabel, formatDate } from './format'
 
 const roleText = (credit: PersonCredit): string => [credit.year, credit.roles.slice(0, 2).join(', ')].filter(Boolean).join(' · ')
@@ -41,6 +41,26 @@ function Filmography({ credits, title }: { credits: PersonCredit[]; title: strin
 }
 
 /** A person: portrait, facts and biography, what they are known for, then everything they acted in and worked on. */
+/** A person page's shape while it loads (30 Nov): portrait, name, facts and biography lines, then a row of cards. */
+function PersonSkeleton(): ReactElement {
+  return (
+    <>
+      <section className="cn-person-header" aria-busy="true">
+        <div className="cn-person-header-body">
+          <span className="cn-person-portrait cn-pending" />
+          <div className="cn-person-intro cn-person-intro-skeleton">
+            <SkeletonLine width={90} height={11} />
+            <SkeletonLine width="min(300px, 80%)" height={34} />
+            <SkeletonLine width={220} height={12} />
+            {['96%', '100%', '92%', '98%', '60%'].map((width, index) => <SkeletonLine key={index} width={width} height={12} />)}
+          </div>
+        </div>
+      </section>
+      <div className="cn-body"><Shelf title=" "><LoadingCards /></Shelf></div>
+    </>
+  )
+}
+
 export function PersonPage({ id, onTitle }: { id: number; onTitle: (title: string) => void }): ReactElement {
   const store = useStore()
   const person = useAsync(store.credential === 'ok' ? `person/${id}` : null, async () => {
@@ -53,9 +73,9 @@ export function PersonPage({ id, onTitle }: { id: number; onTitle: (title: strin
     onTitle(person.value.name)
     store.remember(`person:${id}`, person.value)
   }, [person])
-  const portrait = useImage(person.status === 'ready' ? { tmdb: person.value.profile, size: 'w500' } : null)
+  const { url: portrait, pending: portraitPending } = useImageState(person.status === 'ready' ? { tmdb: person.value.profile, size: 'w500' } : null)
   if (store.credential !== 'ok') return <div className="cn-body"><Empty title={uiText('credential.title')}>{uiText('credential.description')}</Empty></div>
-  if (person.status === 'loading') return <div className="cn-body"><Shelf title=" "><LoadingCards /></Shelf></div>
+  if (person.status === 'loading') return <PersonSkeleton />
   if (person.status === 'error') return <div className="cn-body"><Empty title={uiText('error.title')}>{person.code === 'NOT_FOUND' ? uiText('error.NOT_FOUND') : uiText('error.generic')}</Empty></div>
   const value = person.value
   const known = knownForCredits(value)
@@ -65,7 +85,7 @@ export function PersonPage({ id, onTitle }: { id: number; onTitle: (title: strin
     <>
       <section className="cn-person-header">
         <div className="cn-person-header-body">
-          <span className="cn-person-portrait">{portrait ? <img src={portrait} alt="" draggable={false} /> : <span>{value.name.slice(0, 1)}</span>}</span>
+          <span className={`cn-person-portrait${portraitPending ? ' cn-pending' : ''}`}>{portrait ? <img src={portrait} alt="" draggable={false} /> : portraitPending ? null : <span>{value.name.slice(0, 1)}</span>}</span>
           <div className="cn-person-intro">
             {value.knownFor && <span className="cn-hero-kind">{departmentLabel(value.knownFor)}</span>}
             <h1 className="cn-hero-title">{value.name}</h1>

@@ -238,7 +238,7 @@ function FenceEpisode({ titleRef, season, episode, style }: { titleRef: TitleRef
 // ---- people --------------------------------------------------------------
 
 function PersonView({ person, style }: { person: PersonDetail; style: FenceStyle }): ReactElement {
-  const portrait = useImage({ tmdb: person.profile, size: style === 'inline' ? 'w92' : 'w185' })
+  const portrait = useImage({ tmdb: person.profile, size: style === 'inline' ? 'w92' : 'w342' })
   const go = (event: ReactMouseEvent): void => open({ page: 'person', id: person.id }, event)
   const department = person.knownFor ? departmentLabel(person.knownFor) : ''
   if (style === 'inline') return <Chip icon={<User />} art={portrait} label={person.name} sub={department} onOpen={go} round />

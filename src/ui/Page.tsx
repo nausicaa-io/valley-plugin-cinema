@@ -6,8 +6,8 @@ import { MAIN_INSTANCE, type Route } from '../data/navigation'
 import { toGenres, type Media, type TitleCard } from '../model/tmdb'
 import type { LocalItem } from '../model/library'
 import { isNewTab, useAsync, usePagedTmdb, useStore, useTmdbPage, type PageSource } from './hooks'
-import { Attribution, Button, Empty, Grid, Hero, ListButton, LoadingCards, LocalCard, PosterCard, Rating, Shelf, playFile, routeOf } from './parts'
-import { BROWSE_SHELVES, HOME_SHELVES, genreSource, shelfById, type ShelfDefinition } from './shelves'
+import { Attribution, Button, Empty, Grid, Hero, HeroSkeleton, ListButton, LoadingCards, SkeletonLine, LocalCard, PosterCard, Rating, Shelf, playFile, routeOf } from './parts'
+import { BROWSE_SHELVES, HOME_SHELVES, discoverSource, genreSource, shelfById, type ShelfDefinition } from './shelves'
 import { TitlePage } from './TitlePage'
 import { LocalPage } from './LocalPage'
 import { PersonPage } from './PersonPage'
@@ -20,12 +20,22 @@ const SEARCH_DELAY_MS = 300
 
 const errorText = (code: string): string => (code === 'UNAUTHORIZED' || code === 'NOT_FOUND' || code === 'NO_CREDENTIAL' ? uiText(`error.${code}`) : uiText('error.generic'))
 
+const halfPoint = (value: number): string => (Number.isInteger(value) ? String(value) : value.toFixed(1))
+
+/** A filtered page's name: its genres (or Films / Series), then ★ low–high and the years, when used. */
+function discoverTitle(route: Extract<Route, { page: 'genre' }>): string {
+  const parts = route.genres.length ? [route.genres.map((genre) => genre.name).join(' · ')] : [route.media === 'tv' ? uiText('nav.series') : uiText('nav.movies')]
+  if (route.rating) parts.push(`★ ${halfPoint(route.rating[0])}–${halfPoint(route.rating[1])}`)
+  if (route.years) parts.push(`${route.years[0] ?? ''}–${route.years[1] ?? ''}`)
+  return parts.join(' · ')
+}
+
 /** Title and icon of a route, for the header and the tab. */
 function routeLabel(route: Route): { title: string; icon: ReactNode } {
   switch (route.page) {
     case 'home': return { title: uiText('plugin.name'), icon: <Clapper /> }
     case 'browse': return route.media === 'tv' ? { title: uiText('nav.series'), icon: <Tv /> } : { title: uiText('nav.movies'), icon: <Film /> }
-    case 'genre': return { title: route.name, icon: <Tag /> }
+    case 'genre': return { title: discoverTitle(route), icon: <Tag /> }
     case 'shelf': return { title: uiText(shelfById(route.shelf)?.label ?? 'plugin.name'), icon: <Clapper /> }
     case 'search': return { title: route.query ? uiText('search.resultsFor', { query: route.query }) : uiText('search.title'), icon: <Search /> }
     case 'myList': return { title: uiText('nav.myList'), icon: <Bookmark /> }
@@ -81,9 +91,6 @@ function PageHeader({ title, icon, onHome, query, onQuery, placeholder }: {
             onBlur={() => { if (!query) setOpen(false) }}
             onKeyDown={(event) => { if (event.key === 'Escape') close() }}
           />
-          <button type="button" className="search-field-action" aria-label={uiText('search.clear')} title={uiText('search.clear')} onMouseDown={(event) => event.preventDefault()} onClick={close}>
-            <X />
-          </button>
         </div>
       ) : (
         <div className="cn-header-title" title={title}>
@@ -91,7 +98,12 @@ function PageHeader({ title, icon, onHome, query, onQuery, placeholder }: {
           <span className="cn-header-text">{title}</span>
         </div>
       )}
-      {!searching && (
+      {/* One button in one place (30 Nov): the search glyph opens the field, the same button closes it as ×. */}
+      {searching ? (
+        <button type="button" className="cn-header-btn cn-header-search-btn" title={uiText('search.clear')} aria-label={uiText('search.clear')} onMouseDown={(event) => event.preventDefault()} onClick={close}>
+          <X />
+        </button>
+      ) : (
         <button type="button" className="cn-header-btn cn-header-search-btn" title={placeholder} aria-label={placeholder} onClick={() => setOpen(true)}>
           <Search />
         </button>
@@ -112,10 +124,17 @@ function TmdbShelf({ definition, source, title, onMore }: { definition?: ShelfDe
   )
 }
 
-function useHeroCard(source: PageSource | null): TitleCard | null {
+/** The banner's title: `undefined` while its list loads (the banner's shape is drawn then), `null` when there is none. */
+function useHeroCard(source: PageSource | null): TitleCard | null | undefined {
   const page = useTmdbPage(source)
+  if (page.status === 'loading') return undefined
   if (page.status !== 'ready') return null
   return page.value.results.find((card) => card.backdrop && card.overview) ?? page.value.results[0] ?? null
+}
+
+function PageHero({ card }: { card: TitleCard | null | undefined }): ReactElement | null {
+  if (card === undefined) return <HeroSkeleton />
+  return card ? <CardHero card={card} /> : null
 }
 
 function CardHero({ card }: { card: TitleCard }): ReactElement {
@@ -141,7 +160,7 @@ function CardHero({ card }: { card: TitleCard }): ReactElement {
 
 function NeedsCredential(): ReactElement {
   const store = useStore()
-  if (store.credential === 'checking') return <div className="cn-body"><LoadingShelves /></div>
+  if (store.credential === 'checking') return <><HeroSkeleton /><div className="cn-body"><LoadingShelves /></div></>
   return (
     <div className="cn-body">
       <Empty
@@ -170,7 +189,7 @@ function CatalogueHome(): ReactElement {
   const localMatched = store.library.items.filter((item) => store.match(item))
   return (
     <>
-      {hero && <CardHero card={hero} />}
+      <PageHero card={hero} />
       <div className="cn-body">
         {store.state.myList.length > 0 && (
           <Shelf title={uiText('nav.myList')} onMore={(event) => store.go({ page: 'myList' }, { newTab: isNewTab(event) })}>
@@ -199,12 +218,13 @@ function BrowsePage({ media }: { media: Media }): ReactElement {
   const genres = useAsync(store.credential === 'ok' ? `genres:${media}` : null, async () => toGenres(await store.tmdb.get(`genre/${media}/list`)))
   return (
     <>
-      {hero && <CardHero card={hero} />}
+      <PageHero card={hero} />
       <div className="cn-body">
+        {genres.status === 'loading' && <div className="cn-chips" aria-hidden="true">{[64, 88, 72, 96, 60, 80].map((width, index) => <SkeletonLine key={index} width={width} height={26} />)}</div>}
         {genres.status === 'ready' && (
           <div className="cn-chips" role="list" aria-label={uiText('nav.genres')}>
             {genres.value.map((genre) => (
-              <button key={genre.id} type="button" role="listitem" className="cn-chip" onClick={(event) => store.go({ page: 'genre', media, genre: genre.id, name: genre.name }, { newTab: isNewTab(event) })}>{genre.name}</button>
+              <button key={genre.id} type="button" role="listitem" className="cn-chip" onClick={(event) => store.go({ page: 'genre', media, genres: [genre] }, { newTab: isNewTab(event) })}>{genre.name}</button>
             ))}
           </div>
         )}
@@ -212,7 +232,7 @@ function BrowsePage({ media }: { media: Media }): ReactElement {
           <TmdbShelf key={shelf.id} definition={shelf} source={shelf.source(region)} title={uiText(shelf.label)} onMore={(event) => store.go({ page: 'shelf', shelf: shelf.id }, { newTab: isNewTab(event) })} />
         ))}
         {genres.status === 'ready' && genres.value.slice(0, 10).map((genre) => (
-          <TmdbShelf key={genre.id} source={genreSource(media, genre.id, region)} title={genre.name} onMore={(event) => store.go({ page: 'genre', media, genre: genre.id, name: genre.name }, { newTab: isNewTab(event) })} />
+          <TmdbShelf key={genre.id} source={genreSource(media, genre.id, region)} title={genre.name} onMore={(event) => store.go({ page: 'genre', media, genres: [genre] }, { newTab: isNewTab(event) })} />
         ))}
         <Attribution />
       </div>
@@ -346,7 +366,7 @@ function RouteView({ route, instanceId, onTitle }: { route: Route; instanceId: s
   switch (route.page) {
     case 'home': return <CatalogueHome />
     case 'browse': return <BrowsePage media={route.media} />
-    case 'genre': return <PagedGrid source={genreSource(route.media, route.genre, store.settings.region)} />
+    case 'genre': return <PagedGrid source={discoverSource(route, store.settings.region)} />
     case 'shelf': {
       const shelf = shelfById(route.shelf)
       return shelf ? <PagedGrid source={shelf.source(store.settings.region)} /> : <CatalogueHome />

@@ -31,7 +31,7 @@ const PATHS = [
   /^person\/\d{1,9}$/,
   /^search\/(?:multi|movie|tv)$/
 ]
-const PARAMS = new Set(['page', 'query', 'year', 'primary_release_year', 'first_air_date_year', 'with_genres', 'sort_by', 'region', 'include_adult', 'append_to_response', 'language', 'vote_count.gte', 'watch_region'])
+const PARAMS = new Set(['page', 'query', 'year', 'primary_release_year', 'first_air_date_year', 'with_genres', 'sort_by', 'region', 'include_adult', 'append_to_response', 'language', 'vote_count.gte', 'watch_region', 'vote_average.gte', 'vote_average.lte', 'primary_release_date.gte', 'primary_release_date.lte', 'first_air_date.gte', 'first_air_date.lte'])
 export const IMAGE_SIZES = new Set(['w92', 'w185', 'w300', 'w342', 'w500', 'w780', 'w1280', 'original'])
 
 const refused = (code: string, message: string): Error => Object.assign(new Error(message), { code, outcome: 'not-applied' as const, retryable: false })

@@ -1,13 +1,28 @@
 import type { ReactElement } from 'react'
 import { React, api } from '../runtime'
 import { plural, uiText } from '../localization'
-import { useImage } from '../data/images'
+import { useImageState } from '../data/images'
 import { episodeFile, type LocalItem } from '../model/library'
 import { detailQuery, toDetail, toEpisodes, type Episode, type Media, type Person, type TitleDetail } from '../model/tmdb'
 import { isNewTab, useAsync, useStore } from './hooks'
 import { formatDate } from './format'
-import { Attribution, Button, Empty, Hero, ListButton, LoadingCards, PosterCard, Rating, Shelf, fileLabel, playFile } from './parts'
+import { Attribution, Button, Empty, Hero, HeroSkeleton, ListButton, LoadingCards, PersonArt, PosterCard, Rating, Shelf, SkeletonLine, fileLabel, playFile } from './parts'
 import { Check, Film, Folder, Play, Question } from './icons'
+
+/** A title page's shape while its details load: banner, facts and the cast row. */
+export function TitleSkeleton(): ReactElement {
+  return (
+    <>
+      <HeroSkeleton />
+      <div className="cn-body" aria-busy="true">
+        <div className="cn-facts">
+          {[0, 1, 2].map((index) => <div key={index} className="cn-fact"><SkeletonLine width={70} height={10} /><SkeletonLine width={130} height={13} /></div>)}
+        </div>
+        <Shelf title=" "><LoadingCards /></Shelf>
+      </div>
+    </>
+  )
+}
 
 export function formatRuntime(minutes: number | null): string {
   if (!minutes) return ''
@@ -18,21 +33,38 @@ export function formatRuntime(minutes: number | null): string {
 
 function PersonCard({ person }: { person: Person }): ReactElement {
   const store = useStore()
-  const url = useImage({ tmdb: person.profile, size: 'w185' })
   const open = (event: React.MouseEvent): void => store.go({ page: 'person', id: person.id }, { newTab: isNewTab(event) })
   return (
     <button type="button" className="cn-person" onClick={open} onAuxClick={(event) => { if (event.button === 1) open(event) }} title={person.name}>
-      <span className="cn-person-art">{url ? <img src={url} alt="" draggable={false} /> : <span>{person.name.slice(0, 1)}</span>}</span>
+      <PersonArt profile={person.profile} name={person.name} />
       <span className="cn-person-name">{person.name}</span>
       {person.role && <span className="cn-person-role">{person.role}</span>}
     </button>
   )
 }
 
+/** Episode rows' shape while a season loads (30 Nov: no spinner, nothing moves when they arrive). */
+export function EpisodeSkeletons({ count }: { count: number }): ReactElement {
+  return (
+    <div className="cn-episodes" aria-busy="true">
+      {Array.from({ length: count }, (_, index) => (
+        <div key={index} className="cn-episode cn-episode-loading" aria-hidden="true">
+          <span className="cn-episode-art cn-pending" />
+          <span className="cn-episode-body">
+            <SkeletonLine width="min(260px, 70%)" height={14} />
+            <SkeletonLine width="min(420px, 95%)" height={11} />
+            <SkeletonLine width="min(340px, 80%)" height={11} />
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 /** One episode: a click opens its page; the play button on the still plays the library's file. */
 export function EpisodeRow({ showId, episode, local, current = false }: { showId: number; episode: Episode; local: LocalItem | undefined; current?: boolean }): ReactElement {
   const store = useStore()
-  const still = useImage({ tmdb: episode.still, size: 'w300' })
+  const { url: still, pending } = useImageState({ tmdb: episode.still, size: 'w300' })
   const file = episodeFile(local, episode.season, episode.episode)
   const open = (event: React.MouseEvent | React.KeyboardEvent): void => store.go({ page: 'episode', id: showId, season: episode.season, episode: episode.episode }, { newTab: 'button' in event ? isNewTab(event) : false })
   return (
@@ -45,8 +77,8 @@ export function EpisodeRow({ showId, episode, local, current = false }: { showId
       onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(event) } }}
       aria-current={current || undefined}
     >
-      <span className="cn-episode-art">
-        {still ? <img src={still} alt="" draggable={false} /> : <span className="cn-episode-number">{episode.episode}</span>}
+      <span className={`cn-episode-art${pending ? ' cn-pending' : ''}`}>
+        {still ? <img src={still} alt="" draggable={false} /> : pending ? null : <span className="cn-episode-number">{episode.episode}</span>}
         {file && (
           <button type="button" className="cn-episode-play" title={uiText('title.playEpisode', { name: fileLabel(file) })} aria-label={uiText('title.playEpisode', { name: fileLabel(file) })} onClick={(event) => { event.stopPropagation(); playFile(file, event) }}>
             <Play />
@@ -92,7 +124,7 @@ function Seasons({ detail, local }: { detail: TitleDetail; local: LocalItem | un
           />
         </div>
       </div>
-      {episodes.status === 'loading' && <api.ui.ContentLoader compact label={uiText('grid.loading')} />}
+      {episodes.status === 'loading' && <EpisodeSkeletons count={Math.min(Math.max(detail.seasons.find((entry) => entry.number === season)?.episodeCount ?? 3, 1), 4)} />}
       {episodes.status === 'error' && <p className="cn-muted">{uiText('error.generic')}</p>}
       {episodes.status === 'ready' && <div className="cn-episodes">{episodes.value.map((episode) => <EpisodeRow key={episode.episode} showId={detail.id} episode={episode} local={local} />)}</div>}
     </section>
@@ -150,7 +182,7 @@ export function TitlePage({ media, id, onTitle }: { media: Media; id: number; on
   }, [detail])
   const local = store.localFor(media, id)
   if (store.credential !== 'ok') return <div className="cn-body"><Empty title={uiText('credential.title')}>{uiText('credential.description')}</Empty></div>
-  if (detail.status === 'loading') return <div className="cn-body"><Shelf title=" "><LoadingCards /></Shelf></div>
+  if (detail.status === 'loading') return <TitleSkeleton />
   if (detail.status === 'error') return <div className="cn-body"><Empty title={uiText('error.title')}>{detail.code === 'NOT_FOUND' ? uiText('error.NOT_FOUND') : uiText('error.generic')}</Empty></div>
   const value = detail.value
   const firstFile = local?.files[0]

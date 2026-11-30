@@ -24,21 +24,32 @@ function remember(key: string, load: () => Promise<{ base64: string; mime: strin
 
 export type ImageSize = 'w92' | 'w185' | 'w300' | 'w342' | 'w500' | 'w780' | 'w1280'
 
-/** A TMDB image (`/abc.jpg`) or a realm image beside the library's files, as a data URL once loaded. */
-export function useImage(source: { tmdb: string | null; size: ImageSize } | { local: string | null } | null): string | null {
+type ImageSource = { tmdb: string | null; size: ImageSize } | { local: string | null } | null
+
+/**
+ * A TMDB image (`/abc.jpg`) or a realm image beside the library's files, as a
+ * data URL once loaded. `pending` is true while it loads (30 Nov), so views draw
+ * a quiet surface then and keep initials and icons for titles without an image.
+ */
+export function useImageState(source: ImageSource): { url: string | null; pending: boolean } {
   const key = !source ? null : 'tmdb' in source ? (source.tmdb ? `${source.size}${source.tmdb}` : null) : source.local ? `local:${source.local}` : null
-  const [url, setUrl] = React.useState<string | null>(() => (key ? resolved.get(key) ?? null : null))
+  const [state, setState] = React.useState<{ key: string | null; url: string | null }>(() => (key && resolved.has(key) ? { key, url: resolved.get(key) ?? null } : { key: null, url: null }))
   React.useEffect(() => {
-    if (!key || !source) { setUrl(null); return }
-    const known = resolved.get(key)
-    if (known !== undefined) { setUrl(known); return }
-    setUrl(null)
+    if (!key || !source) return
+    if (resolved.has(key)) { setState({ key, url: resolved.get(key) ?? null }); return }
     let live = true
     const load = 'tmdb' in source
       ? () => api.backend.call<{ base64: string; mime: string }>('tmdb.image', { path: source.tmdb, size: source.size })
       : () => api.backend.call<{ base64: string; mime: string } | null>('local.image', { path: source.local })
-    void remember(key, load).then((value) => { if (live) setUrl(value) })
+    void remember(key, load).then((value) => { if (live) setState({ key, url: value }) })
     return () => { live = false }
   }, [key])
-  return url
+  if (!key) return { url: null, pending: false }
+  const known = resolved.get(key)
+  if (known !== undefined) return { url: known, pending: false }
+  return state.key === key ? { url: state.url, pending: false } : { url: null, pending: true }
+}
+
+export function useImage(source: ImageSource): string | null {
+  return useImageState(source).url
 }

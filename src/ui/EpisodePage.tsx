@@ -1,22 +1,21 @@
 import type { ReactElement, MouseEvent as ReactMouseEvent } from 'react'
 import { React } from '../runtime'
 import { uiText } from '../localization'
-import { useImage } from '../data/images'
+import { useImageState } from '../data/images'
 import { episodeFile } from '../model/library'
 import { detailQuery, episodeQuery, toDetail, toEpisodeDetail, toEpisodes, type CrewMember } from '../model/tmdb'
 import { isNewTab, useAsync, useStore } from './hooks'
-import { Attribution, Button, Empty, Hero, ListButton, LoadingCards, Rating, Shelf, fileLabel, playFile, routeOf } from './parts'
-import { EpisodeRow, formatRuntime } from './TitlePage'
+import { Attribution, Button, Empty, Hero, ListButton, PersonArt, Rating, Shelf, fileLabel, playFile, routeOf } from './parts'
+import { EpisodeRow, TitleSkeleton, formatRuntime } from './TitlePage'
 import { episodeCode, formatDate } from './format'
 import { ChevronLeft, ChevronRight, Film, Play, Tv } from './icons'
 
 function PersonChip({ id, name, role, profile }: { id: number; name: string; role: string; profile: string | null }): ReactElement {
   const store = useStore()
-  const url = useImage({ tmdb: profile, size: 'w185' })
   const open = (event: ReactMouseEvent): void => store.go({ page: 'person', id }, { newTab: isNewTab(event) })
   return (
     <button type="button" className="cn-person" onClick={open} onAuxClick={(event) => { if (event.button === 1) open(event) }} title={name}>
-      <span className="cn-person-art">{url ? <img src={url} alt="" draggable={false} /> : <span>{name.slice(0, 1)}</span>}</span>
+      <PersonArt profile={profile} name={name} />
       <span className="cn-person-name">{name}</span>
       {role && <span className="cn-person-role">{role}</span>}
     </button>
@@ -24,8 +23,8 @@ function PersonChip({ id, name, role, profile }: { id: number; name: string; rol
 }
 
 function Still({ path }: { path: string }): ReactElement {
-  const url = useImage({ tmdb: path, size: 'w780' })
-  return <span className="cn-still">{url ? <img src={url} alt="" draggable={false} /> : null}</span>
+  const { url, pending } = useImageState({ tmdb: path, size: 'w780' })
+  return <span className={`cn-still${pending ? ' cn-pending' : ''}`}>{url ? <img src={url} alt="" draggable={false} /> : null}</span>
 }
 
 /** Key crew of an episode (director, writers), one entry per person with all their jobs. */
@@ -59,7 +58,7 @@ export function EpisodePage({ showId, season, episode, onTitle }: { showId: numb
     store.remember(`episode:${showId}:${season}:${episode}`, detail.value)
   }, [detail, showTitle])
   if (!ready) return <div className="cn-body"><Empty title={uiText('credential.title')}>{uiText('credential.description')}</Empty></div>
-  if (detail.status === 'loading') return <div className="cn-body"><Shelf title=" "><LoadingCards /></Shelf></div>
+  if (detail.status === 'loading') return <TitleSkeleton />
   if (detail.status === 'error') return <div className="cn-body"><Empty title={uiText('error.title')}>{detail.code === 'NOT_FOUND' ? uiText('error.NOT_FOUND') : uiText('error.generic')}</Empty></div>
   const value = detail.value
   const local = store.localFor('tv', showId)
