@@ -34,7 +34,7 @@ export const CSS = `
 .cn-year-field { flex:1; min-width:0; }
 .cn-year-field .select-field { width:100%; min-width:0; }
 .cn-year-dash { flex:none; color:var(--text-tertiary); }
-.cn-genre-chips { flex:none; display:flex; flex-wrap:wrap; gap:4px; padding:0 2px; }
+.cn-genre-chips { flex:none; display:flex; flex-wrap:wrap; gap:4px; padding:6px 2px 0; }
 .cn-genre-chip { height:24px; padding:0 10px; border:1px solid var(--border-light); border-radius:999px; background:transparent; color:var(--text-secondary);
   font:inherit; font-size:var(--small-font-size); white-space:nowrap; cursor:pointer; }
 .cn-genre-chip:hover { background:var(--hover-bg); color:var(--title-color); }

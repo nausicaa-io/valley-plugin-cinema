@@ -14,7 +14,7 @@ import { PersonPage } from './PersonPage'
 import { EpisodePage } from './EpisodePage'
 import { TrailerOverlay } from './Trailer'
 import { episodeCode } from './format'
-import { Bookmark, Clapper, Download, Film, Folder, Home, Play, Search, Settings, Tag, Tv, User, X } from './icons'
+import { Bookmark, Clapper, Download, Film, Folder, Home, Play, Search, Settings, Tv, User, X } from './icons'
 
 const SEARCH_DELAY_MS = 300
 
@@ -35,7 +35,7 @@ function routeLabel(route: Route): { title: string; icon: ReactNode } {
   switch (route.page) {
     case 'home': return { title: uiText('plugin.name'), icon: <Clapper /> }
     case 'browse': return route.media === 'tv' ? { title: uiText('nav.series'), icon: <Tv /> } : { title: uiText('nav.movies'), icon: <Film /> }
-    case 'genre': return { title: discoverTitle(route), icon: <Tag /> }
+    case 'genre': return { title: discoverTitle(route), icon: null }
     case 'shelf': return { title: uiText(shelfById(route.shelf)?.label ?? 'plugin.name'), icon: <Clapper /> }
     case 'search': return { title: route.query ? uiText('search.resultsFor', { query: route.query }) : uiText('search.title'), icon: <Search /> }
     case 'myList': return { title: uiText('nav.myList'), icon: <Bookmark /> }
@@ -94,7 +94,7 @@ function PageHeader({ title, icon, onHome, query, onQuery, placeholder }: {
         </div>
       ) : (
         <div className="cn-header-title" title={title}>
-          <span className="cn-header-icon" aria-hidden="true">{icon}</span>
+          {icon && <span className="cn-header-icon" aria-hidden="true">{icon}</span>}
           <span className="cn-header-text">{title}</span>
         </div>
       )}
