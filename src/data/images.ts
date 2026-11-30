@@ -144,10 +144,12 @@ let observers = new WeakMap<object, Observer>()
 function whenNear(element: Element, visible: () => void): () => void {
   const view = element.ownerDocument?.defaultView as (Window & typeof globalThis) | null
   if (!view?.IntersectionObserver) { visible(); return () => {} }
-  let shared = observers.get(view)
+  let shared = observers.get(element.ownerDocument)
   if (!shared) {
     const callbacks = new Map<Element, Set<() => void>>()
-    const options = { rootMargin: LAZY_MARGIN, scrollMargin: LAZY_MARGIN } as IntersectionObserverInit
+    // The surface document itself is the root: with the implicit root (Valley's window, another origin)
+    // the browser ignores rootMargin, and art would only start loading once on screen.
+    const options = { root: element.ownerDocument, rootMargin: LAZY_MARGIN, scrollMargin: LAZY_MARGIN } as IntersectionObserverInit
     const observer = new view.IntersectionObserver((records) => {
       for (const record of records) {
         if (!record.isIntersecting) continue
@@ -158,7 +160,7 @@ function whenNear(element: Element, visible: () => void): () => void {
       }
     }, options)
     shared = { observer, callbacks }
-    observers.set(view, shared)
+    observers.set(element.ownerDocument, shared)
   }
   const { observer, callbacks } = shared
   let waiting = callbacks.get(element)
