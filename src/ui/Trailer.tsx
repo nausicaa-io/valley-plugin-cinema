@@ -2,7 +2,8 @@ import type { ReactElement } from 'react'
 import type { PluginBrowserGuestEvent } from '@valley/plugin-sdk'
 import { React, api } from '../runtime'
 import { uiText } from '../localization'
-import { useStore } from './hooks'
+import { currentStore } from '../data/store'
+import { useStoreValue } from './hooks'
 import { External, X } from './icons'
 
 export const TRAILER_PARTITION = 'persist:cinema-trailers'
@@ -14,8 +15,9 @@ export const trailerWatchUrl = (key: string): string => `https://www.youtube.com
 
 /** The trailer of the tab's title, playing over the Cinema page in a browser guest; Escape, × or a click beside it closes it. */
 export function TrailerOverlay({ instanceId }: { instanceId: string }): ReactElement | null {
-  const store = useStore()
-  const trailer = store.trailer
+  const store = currentStore()
+  // Only this tab's trailer: one opening in another tab never redraws this page.
+  const trailer = useStoreValue((value) => (value.trailer?.instanceId === instanceId ? value.trailer : null))
   const frame = React.useRef<HTMLDivElement>(null)
   React.useEffect(() => {
     if (!trailer || trailer.instanceId !== instanceId) return

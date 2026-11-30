@@ -1,9 +1,10 @@
 import type { ReactElement } from 'react'
-import { React, api } from '../runtime'
+import { React } from '../runtime'
 import { uiText } from '../localization'
 import { useImageState } from '../data/images'
 import { ageOn, knownForCredits, personQuery, toPerson, type PersonCredit, type PersonDetail } from '../model/tmdb'
-import { useAsync, useStore } from './hooks'
+import { currentStore } from '../data/store'
+import { derived, sameList, useStoreValue, useTmdbValue } from './hooks'
 import { Attribution, Empty, Grid, LoadingCards, PosterCard, Shelf, SkeletonLine } from './parts'
 import { departmentLabel, formatDate } from './format'
 
@@ -61,20 +62,25 @@ function PersonSkeleton(): ReactElement {
   )
 }
 
+/** A person from their TMDB answer, made once per answer; NOT_FOUND when it is not a person. */
+export function personDetail(raw: unknown): PersonDetail {
+  const value = derived(raw, 'person', () => toPerson(raw))
+  if (!value) throw Object.assign(new Error('Not a person'), { code: 'NOT_FOUND' })
+  return value
+}
+
 export function PersonPage({ id, onTitle }: { id: number; onTitle: (title: string) => void }): ReactElement {
-  const store = useStore()
-  const person = useAsync(store.credential === 'ok' ? `person/${id}` : null, async () => {
-    const value = toPerson(await store.tmdb.get(`person/${id}`, personQuery()))
-    if (!value) throw Object.assign(new Error('Not a person'), { code: 'NOT_FOUND' })
-    return value
-  })
+  const store = currentStore()
+  // The library and matches decide the "From your library" shelf.
+  const [credential] = useStoreValue((value) => [value.credential, value.library, value.state.matches] as const, sameList)
+  const person = useTmdbValue(credential === 'ok' ? `person/${id}` : null, `person/${id}`, personQuery(), personDetail)
   React.useEffect(() => {
     if (person.status !== 'ready') return
     onTitle(person.value.name)
     store.remember(`person:${id}`, person.value)
   }, [person])
   const { url: portrait, pending: portraitPending } = useImageState(person.status === 'ready' ? { tmdb: person.value.profile, size: 'w500' } : null)
-  if (store.credential !== 'ok') return <div className="cn-body"><Empty title={uiText('credential.title')}>{uiText('credential.description')}</Empty></div>
+  if (credential !== 'ok') return <div className="cn-body"><Empty title={uiText('credential.title')}>{uiText('credential.description')}</Empty></div>
   if (person.status === 'loading') return <PersonSkeleton />
   if (person.status === 'error') return <div className="cn-body"><Empty title={uiText('error.title')}>{person.code === 'NOT_FOUND' ? uiText('error.NOT_FOUND') : uiText('error.generic')}</Empty></div>
   const value = person.value
@@ -85,7 +91,7 @@ export function PersonPage({ id, onTitle }: { id: number; onTitle: (title: strin
     <>
       <section className="cn-person-header">
         <div className="cn-person-header-body">
-          <span className={`cn-person-portrait${portraitPending ? ' cn-pending' : ''}`}>{portrait ? <img src={portrait} alt="" draggable={false} /> : portraitPending ? null : <span>{value.name.slice(0, 1)}</span>}</span>
+          <span className={`cn-person-portrait${portraitPending ? ' cn-pending' : ''}`}>{portrait ? <img src={portrait} alt="" draggable={false} decoding="async" /> : portraitPending ? null : <span>{value.name.slice(0, 1)}</span>}</span>
           <div className="cn-person-intro">
             {value.knownFor && <span className="cn-hero-kind">{departmentLabel(value.knownFor)}</span>}
             <h1 className="cn-hero-title">{value.name}</h1>

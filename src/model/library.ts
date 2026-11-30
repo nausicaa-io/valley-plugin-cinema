@@ -1,4 +1,4 @@
-import { POSTER_NAMES, isImage, isVideo, normalizeKey, parseVideoPath, stem } from './filename'
+import { POSTER_NAMES, isImage, isVideo, normalizeKey, parseVideoPath, stem, type ParsedVideo } from './filename'
 
 export interface LocalFile {
   path: string
@@ -49,27 +49,68 @@ function inside(root: string, path: string): string | null {
 
 const folderOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '')
 
+const titleOrder = new Intl.Collator(undefined, { sensitivity: 'base' })
+
+/** What one path inside the library is, worked out once from its name. */
+type Reading =
+  | { kind: 'skip' }
+  | { kind: 'poster' }
+  | { kind: 'video'; parsed: ParsedVideo; media: 'movie' | 'tv'; title: string; key: string }
+
+const SKIP: Reading = { kind: 'skip' }
+const POSTER: Reading = { kind: 'poster' }
+
+function read(relative: string): Reading {
+  if (relative.startsWith('.') || relative.includes('/.')) return SKIP
+  if (isImage(relative)) {
+    const name = stem(relative.slice(relative.lastIndexOf('/') + 1)).toLowerCase()
+    return (POSTER_NAMES as readonly string[]).includes(name) ? POSTER : SKIP
+  }
+  const parsed = isVideo(relative) ? parseVideoPath(relative) : null
+  if (!parsed) return SKIP
+  const media = parsed.kind === 'movie' ? 'movie' : 'tv'
+  const title = parsed.kind === 'movie' ? parsed.title : parsed.show
+  const key = media === 'movie' ? `movie:${normalizeKey(title)}:${parsed.year ?? ''}` : `tv:${normalizeKey(title)}`
+  return { kind: 'video', parsed, media, title, key }
+}
+
 /** The library folder's films and series, one item per title, from the index entries under it. */
 export function buildLibrary(entries: readonly LibraryEntry[], rootSetting: string): Library {
+  return build(entries, rootSetting, read)
+}
+
+/**
+ * `buildLibrary` for one observation (30 Nov): paths already read are not
+ * parsed again when the folder changes, so adding one file costs one parse,
+ * not one per file. Paths that left the folder are forgotten.
+ */
+export function createLibraryBuilder(): (entries: readonly LibraryEntry[], rootSetting: string) => Library {
+  let known = new Map<string, Reading>()
+  return (entries, rootSetting) => {
+    const next = new Map<string, Reading>()
+    const library = build(entries, rootSetting, (relative) => {
+      const reading = known.get(relative) ?? read(relative)
+      next.set(relative, reading)
+      return reading
+    })
+    known = next
+    return library
+  }
+}
+
+function build(entries: readonly LibraryEntry[], rootSetting: string, readPath: (relative: string) => Reading): Library {
   const root = normalizeFolder(rootSetting)
   const posters = new Map<string, string>()
   const items = new Map<string, LocalItem>()
   let videoCount = 0
   for (const entry of entries) {
     const relative = inside(root, entry.relPath)
-    if (relative === null || relative.split('/').some((part) => part.startsWith('.'))) continue
-    if (isImage(relative)) {
-      const name = stem(relative.slice(relative.lastIndexOf('/') + 1)).toLowerCase()
-      if ((POSTER_NAMES as readonly string[]).includes(name)) posters.set(folderOf(entry.relPath), entry.relPath)
-      continue
-    }
-    if (!isVideo(relative)) continue
-    const parsed = parseVideoPath(relative)
-    if (!parsed) continue
+    if (relative === null) continue
+    const reading = readPath(relative)
+    if (reading.kind === 'skip') continue
+    if (reading.kind === 'poster') { posters.set(folderOf(entry.relPath), entry.relPath); continue }
+    const { parsed, media: kind, title, key } = reading
     videoCount++
-    const kind = parsed.kind === 'movie' ? 'movie' : 'tv'
-    const title = parsed.kind === 'movie' ? parsed.title : parsed.show
-    const key = kind === 'movie' ? `movie:${normalizeKey(title)}:${parsed.year ?? ''}` : `tv:${normalizeKey(title)}`
     const mtimeMs = entry.mtimeMs ?? 0
     const file: LocalFile = {
       path: entry.relPath,
@@ -89,14 +130,14 @@ export function buildLibrary(entries: readonly LibraryEntry[], rootSetting: stri
     }
   }
   for (const item of items.values()) {
-    item.files.sort((a, b) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0) || a.path.localeCompare(b.path))
+    if (item.files.length > 1) item.files.sort((a, b) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0) || a.path.localeCompare(b.path))
     // The poster of the file's own folder, else of a parent folder up to the library root ("Show/poster.jpg" for "Show/Season 1/…").
     for (let folder = folderOf(item.files[0].path); folder && folder !== root && (!root || folder.startsWith(`${root}/`)); folder = folderOf(folder)) {
       const found = posters.get(folder)
       if (found) { item.poster = found; break }
     }
   }
-  const sorted = [...items.values()].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) || (a.year ?? 0) - (b.year ?? 0))
+  const sorted = [...items.values()].sort((a, b) => titleOrder.compare(a.title, b.title) || (a.year ?? 0) - (b.year ?? 0))
   return { items: sorted, byKey: new Map(sorted.map((item) => [item.key, item])), videoCount }
 }
 

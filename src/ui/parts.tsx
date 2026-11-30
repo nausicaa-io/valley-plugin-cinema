@@ -4,11 +4,12 @@ import { React, api } from '../runtime'
 import { plural, uiText } from '../localization'
 import { useImageState } from '../data/images'
 import { currentStore } from '../data/store'
+import { useHoverPrefetch } from '../data/prefetch'
 import type { Route } from '../data/navigation'
 import type { LocalFile, LocalItem } from '../model/library'
 import type { SavedTitle } from '../model/state'
 import type { TitleCard } from '../model/tmdb'
-import { isNewTab, useStore } from './hooks'
+import { isNewTab, lazyMemo, useStoreValue } from './hooks'
 import { Bookmark, Check, ChevronLeft, ChevronRight, External, Film, Play, Plus, Question, Star, Tv } from './icons'
 
 export type CardTitle = TitleCard | SavedTitle
@@ -39,16 +40,16 @@ function Placeholder({ title, kind }: { title: string; kind: 'movie' | 'tv' }): 
 }
 
 function Art({ url, pending = false, title, kind }: { url: string | null; pending?: boolean; title: string; kind: 'movie' | 'tv' }): ReactElement {
-  if (url) return <img className="cn-art" src={url} alt="" draggable={false} />
+  if (url) return <img className="cn-art" src={url} alt="" draggable={false} decoding="async" />
   return pending ? <span className="cn-pending" aria-hidden="true" /> : <Placeholder title={title} kind={kind} />
 }
 
 /** A round portrait: a quiet circle while it loads, the initial only when there is no photo (30 Nov). */
 export function PersonArt({ profile, name }: { profile: string | null; name: string }): ReactElement {
-  const { url, pending } = useImageState({ tmdb: profile, size: 'w185' })
+  const { url, pending, ref } = useImageState({ tmdb: profile, size: 'w185' }, { lazy: true })
   return (
-    <span className={`cn-person-art${pending ? ' cn-pending' : ''}`}>
-      {url ? <img src={url} alt="" draggable={false} /> : pending ? null : <span>{name.slice(0, 1)}</span>}
+    <span ref={ref} className={`cn-person-art${pending ? ' cn-pending' : ''}`}>
+      {url ? <img src={url} alt="" draggable={false} decoding="async" /> : pending ? null : <span>{name.slice(0, 1)}</span>}
     </span>
   )
 }
@@ -95,12 +96,17 @@ async function openTitleMenu(event: ReactMouseEvent, title: CardTitle, local: Lo
   await api.ui.openMenu(items, { x: event.clientX, y: event.clientY })
 }
 
-/** A poster card: art, then a quiet title and year below. */
-export function PosterCard({ title, wide = false, subtitle }: { title: CardTitle; wide?: boolean; subtitle?: string }): ReactElement {
-  const store = useStore()
-  const local = store.localFor(title.media, title.id)
-  const { url, pending } = useImageState(wide ? { tmdb: title.backdrop ?? title.poster, size: 'w780' } : { tmdb: title.poster, size: 'w342' })
-  const listed = store.isListed(title)
+/**
+ * A poster card: art, then a quiet title and year below. It redraws only when
+ * its own title, library file or list mark changes (30 Nov), and its art loads
+ * when it nears the viewport.
+ */
+export const PosterCard = lazyMemo(function PosterCard({ title, wide = false, subtitle }: { title: CardTitle; wide?: boolean; subtitle?: string }): ReactElement {
+  const store = currentStore()
+  const local = useStoreValue((value) => value.localFor(title.media, title.id))
+  const listed = useStoreValue((value) => value.isListed(title))
+  const { url, pending, ref } = useImageState(wide ? { tmdb: title.backdrop ?? title.poster, size: 'w780' } : { tmdb: title.poster, size: 'w342' }, { lazy: true })
+  const hover = useHoverPrefetch()
   const open = (event: ReactMouseEvent): void => store.go(routeOf(title), { newTab: isNewTab(event) })
   return (
     <button
@@ -108,10 +114,12 @@ export function PosterCard({ title, wide = false, subtitle }: { title: CardTitle
       className={`cn-card${wide ? ' cn-card-wide' : ''}`}
       onClick={open}
       onAuxClick={(event) => { if (event.button === 1) open(event) }}
+      onPointerEnter={(event) => hover.enter(event, routeOf(title), { backdrop: title.backdrop })}
+      onPointerLeave={hover.leave}
       onContextMenu={(event) => void openTitleMenu(event, title, local)}
       title={title.title}
     >
-      <span className="cn-card-art">
+      <span className="cn-card-art" ref={ref}>
         <Art url={url} pending={pending} title={title.title} kind={title.media} />
         {(local || listed) && (
           <span className="cn-card-marks">
@@ -124,7 +132,7 @@ export function PosterCard({ title, wide = false, subtitle }: { title: CardTitle
       <span className="cn-card-sub" title={subtitle}>{subtitle ?? [title.year, title.media === 'tv' ? uiText('media.tv') : uiText('media.movie')].filter(Boolean).join(' · ')}</span>
     </button>
   )
-}
+})
 
 function Folder(): ReactElement {
   return (
@@ -135,11 +143,14 @@ function Folder(): ReactElement {
 }
 
 /** A card for a library title: its TMDB art when identified, else a poster beside the files, else its name. */
-export function LocalCard({ item }: { item: LocalItem }): ReactElement {
-  const store = useStore()
-  const match = store.match(item)
-  const remote = useImageState(match ? { tmdb: match.poster, size: 'w342' } : null)
-  const own = useImageState(!match?.poster ? { local: item.poster } : null)
+export const LocalCard = lazyMemo(function LocalCard({ item }: { item: LocalItem }): ReactElement {
+  const store = currentStore()
+  const match = useStoreValue((value) => value.match(item))
+  const remote = useImageState(match ? { tmdb: match.poster, size: 'w342' } : null, { lazy: true })
+  const own = useImageState(!match?.poster ? { local: item.poster } : null, { lazy: true })
+  const remoteRef = remote.ref
+  const ownRef = own.ref
+  const artRef = React.useCallback((element: Element | null) => { remoteRef(element); ownRef(element) }, [remoteRef, ownRef])
   const url = remote.url ?? own.url
   const pending = remote.pending || own.pending
   const route: Route = match ? routeOf(match) : { page: 'local', key: item.key }
@@ -158,7 +169,7 @@ export function LocalCard({ item }: { item: LocalItem }): ReactElement {
   const episodes = item.kind === 'tv' ? plural('local.episodes', item.files.length) : ''
   return (
     <button type="button" className="cn-card" onClick={open} onAuxClick={(event) => { if (event.button === 1) open(event) }} onContextMenu={(event) => void menu(event)} title={match?.title ?? item.title}>
-      <span className="cn-card-art">
+      <span className="cn-card-art" ref={artRef}>
         <Art url={url} pending={pending} title={match?.title ?? item.title} kind={item.kind} />
         {match === null && <span className="cn-card-marks"><span className="cn-mark" title={uiText('local.unmatched')}><Question /></span></span>}
       </span>
@@ -166,7 +177,7 @@ export function LocalCard({ item }: { item: LocalItem }): ReactElement {
       <span className="cn-card-sub">{[match?.year || (item.year ? String(item.year) : ''), episodes || uiText('media.movie')].filter(Boolean).join(' · ')}</span>
     </button>
   )
-}
+})
 
 /** A titled, horizontally scrolling row of cards with arrow buttons for pointer users. */
 export function Shelf({ title, onMore, children, empty }: { title: string; onMore?: (event: ReactMouseEvent) => void; children: ReactNode; empty?: boolean }): ReactElement | null {
@@ -253,7 +264,7 @@ export function Hero({ backdrop, localArt, title, facts, overview, tagline, acti
   const pending = remote.pending || local.pending
   return (
     <section className={`cn-hero${url || pending ? '' : ' cn-hero-plain'}`}>
-      {url ? <img className="cn-hero-art" src={url} alt="" draggable={false} /> : pending && <span className="cn-hero-art cn-pending" aria-hidden="true" />}
+      {url ? <img className="cn-hero-art" src={url} alt="" draggable={false} decoding="async" /> : pending && <span className="cn-hero-art cn-pending" aria-hidden="true" />}
       <div className="cn-hero-shade" aria-hidden="true" />
       <div className="cn-hero-body">
         <span className="cn-hero-kind">{kind === 'tv' ? <Tv /> : <Film />}{kind === 'tv' ? uiText('media.tv') : uiText('media.movie')}</span>
@@ -276,8 +287,8 @@ export function Button({ primary = false, icon, children, onClick, disabled, tit
 }
 
 export function ListButton({ title }: { title: CardTitle }): ReactElement {
-  const store = useStore()
-  const listed = store.isListed(title)
+  const store = currentStore()
+  const listed = useStoreValue((value) => value.isListed(title))
   return (
     <Button icon={listed ? <Check /> : <Plus />} onClick={() => store.toggleListed(title)}>
       {listed ? uiText('title.inList') : uiText('title.addToList')}

@@ -3,7 +3,7 @@ import { React, api } from '../runtime'
 import { uiText } from '../localization'
 import { normalizeFolder } from '../model/library'
 import { normalizeRegion } from '../model/settings'
-import { useStore } from './hooks'
+import { useStoreData } from './hooks'
 
 type SaveResult = { ok: true } | { ok: false; reason: 'invalid' | 'rejected' | 'network' }
 
@@ -14,7 +14,7 @@ type SaveResult = { ok: true } | { ok: false; reason: 'invalid' | 'rejected' | '
  */
 export function Settings(): ReactElement {
   const { Section, Row, Toggle } = api.ui.settings
-  const store = useStore()
+  const store = useStoreData()
   const settings = store.settings
   const keyInput = React.useRef<HTMLInputElement>(null)
   const folderInput = React.useRef<HTMLInputElement>(null)

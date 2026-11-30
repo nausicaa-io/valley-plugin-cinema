@@ -3,15 +3,16 @@ import { React } from '../runtime'
 import { uiText } from '../localization'
 import { useImageState } from '../data/images'
 import { episodeFile } from '../model/library'
-import { detailQuery, episodeQuery, toDetail, toEpisodeDetail, toEpisodes, type CrewMember } from '../model/tmdb'
-import { isNewTab, useAsync, useStore } from './hooks'
+import { detailQuery, episodeQuery, toEpisodeDetail, toEpisodes, type CrewMember } from '../model/tmdb'
+import { currentStore } from '../data/store'
+import { derived, isNewTab, lazyMemo, sameList, useStoreValue, useTmdbValue } from './hooks'
 import { Attribution, Button, Empty, Hero, ListButton, PersonArt, Rating, Shelf, fileLabel, playFile, routeOf } from './parts'
-import { EpisodeRow, TitleSkeleton, formatRuntime } from './TitlePage'
+import { EpisodeRow, TitleSkeleton, formatRuntime, titleDetail } from './TitlePage'
 import { episodeCode, formatDate } from './format'
 import { ChevronLeft, ChevronRight, Film, Play, Tv } from './icons'
 
-function PersonChip({ id, name, role, profile }: { id: number; name: string; role: string; profile: string | null }): ReactElement {
-  const store = useStore()
+const PersonChip = lazyMemo(function PersonChip({ id, name, role, profile }: { id: number; name: string; role: string; profile: string | null }): ReactElement {
+  const store = currentStore()
   const open = (event: ReactMouseEvent): void => store.go({ page: 'person', id }, { newTab: isNewTab(event) })
   return (
     <button type="button" className="cn-person" onClick={open} onAuxClick={(event) => { if (event.button === 1) open(event) }} title={name}>
@@ -20,11 +21,11 @@ function PersonChip({ id, name, role, profile }: { id: number; name: string; rol
       {role && <span className="cn-person-role">{role}</span>}
     </button>
   )
-}
+})
 
 function Still({ path }: { path: string }): ReactElement {
-  const { url, pending } = useImageState({ tmdb: path, size: 'w780' })
-  return <span className={`cn-still${pending ? ' cn-pending' : ''}`}>{url ? <img src={url} alt="" draggable={false} /> : null}</span>
+  const { url, pending, ref } = useImageState({ tmdb: path, size: 'w780' }, { lazy: true })
+  return <span ref={ref} className={`cn-still${pending ? ' cn-pending' : ''}`}>{url ? <img src={url} alt="" draggable={false} decoding="async" /> : null}</span>
 }
 
 /** Key crew of an episode (director, writers), one entry per person with all their jobs. */
@@ -41,16 +42,15 @@ export function episodeCrew(crew: readonly CrewMember[]): Array<{ id: number; na
 
 /** One episode: its still as the banner, facts, play, guest stars, crew, stills and the rest of its season with previous and next. */
 export function EpisodePage({ showId, season, episode, onTitle }: { showId: number; season: number; episode: number; onTitle: (title: string) => void }): ReactElement {
-  const store = useStore()
-  const region = store.settings.region
-  const ready = store.credential === 'ok'
-  const show = useAsync(ready ? `tv/${showId}|${region}` : null, async () => toDetail(await store.tmdb.get(`tv/${showId}`, detailQuery('tv')), 'tv', region))
-  const detail = useAsync(ready ? `tv/${showId}/season/${season}/episode/${episode}` : null, async () => {
-    const value = toEpisodeDetail(await store.tmdb.get(`tv/${showId}/season/${season}/episode/${episode}`, episodeQuery()), showId)
+  const store = currentStore()
+  const [region, ready, local] = useStoreValue((value) => [value.settings.region, value.credential === 'ok', value.localFor('tv', showId)] as const, sameList)
+  const show = useTmdbValue(ready ? `tv/${showId}|${region}` : null, `tv/${showId}`, detailQuery('tv'), (raw) => { try { return titleDetail(raw, 'tv', region) } catch { return null } })
+  const detail = useTmdbValue(ready ? `tv/${showId}/season/${season}/episode/${episode}` : null, `tv/${showId}/season/${season}/episode/${episode}`, episodeQuery(), (raw) => {
+    const value = derived(raw, `episode:${showId}`, () => toEpisodeDetail(raw, showId))
     if (!value) throw Object.assign(new Error('Not an episode'), { code: 'NOT_FOUND' })
     return value
   })
-  const seasonEpisodes = useAsync(ready ? `tv/${showId}/season/${season}` : null, async () => toEpisodes(await store.tmdb.get(`tv/${showId}/season/${season}`)))
+  const seasonEpisodes = useTmdbValue(ready ? `tv/${showId}/season/${season}` : null, `tv/${showId}/season/${season}`, undefined, (raw) => derived(raw, 'episodes', () => toEpisodes(raw)))
   const showTitle = show.status === 'ready' ? show.value?.title ?? '' : ''
   React.useEffect(() => {
     if (detail.status !== 'ready') return
@@ -61,7 +61,6 @@ export function EpisodePage({ showId, season, episode, onTitle }: { showId: numb
   if (detail.status === 'loading') return <TitleSkeleton />
   if (detail.status === 'error') return <div className="cn-body"><Empty title={uiText('error.title')}>{detail.code === 'NOT_FOUND' ? uiText('error.NOT_FOUND') : uiText('error.generic')}</Empty></div>
   const value = detail.value
-  const local = store.localFor('tv', showId)
   const file = episodeFile(local, season, episode)
   const list = seasonEpisodes.status === 'ready' ? seasonEpisodes.value : []
   const index = list.findIndex((entry) => entry.episode === episode)

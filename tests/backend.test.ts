@@ -3,7 +3,8 @@ import { createMockPluginBackendApi } from '@valley/plugin-testkit'
 import type { PluginBackendApi } from '@valley/plugin-sdk'
 import type { PluginFetchRequest } from '@valley/plugin-sdk/pluginNetwork'
 import { GRANT_IDLE_MS, localImagePath, register } from '../src/backend/index'
-import { decodeBase64, tmdbQuery } from '../src/backend/tmdb'
+import { bodyText, tmdbQuery } from '../src/backend/tmdb'
+import { parseBody } from '../src/data/tmdbClient'
 
 const V3 = '0123456789abcdef0123456789abcdef'
 const b64 = (value: unknown): string => Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64')
@@ -53,8 +54,13 @@ describe('TMDB requests', () => {
     expect(() => tmdbQuery('movie/popular', { query: { nested: true } })).toThrow('Invalid TMDB parameter')
   })
 
-  it('decodes UTF-8 bodies', () => {
-    expect(new TextDecoder().decode(decodeBase64(b64('Kinó 影院')))).toBe('Kinó 影院')
+  it('passes bodies through as bytes and the page reads them as UTF-8 JSON', () => {
+    const raw = bodyText(b64({ title: 'Kinó 影院', ascii: 'plain' }))
+    expect(raw.length).toBe(Buffer.byteLength(JSON.stringify({ title: 'Kinó 影院', ascii: 'plain' })))
+    expect(parseBody(raw)).toEqual({ title: 'Kinó 影院', ascii: 'plain' })
+    expect(parseBody(bodyText(b64({ ascii: 'only' })))).toEqual({ ascii: 'only' })
+    // Answers cached before 30 Nov are objects and stay as they are.
+    expect(parseBody({ cached: true })).toEqual({ cached: true })
   })
 
   it('keeps a key only after TMDB accepted it, and never replaces the saved one with a rejected one', async () => {
@@ -75,7 +81,8 @@ describe('TMDB requests', () => {
     const { mock, requests, cache } = backend({ accepted: token })
     expect(await mock.invoke('tmdb.setCredential', { value: token })).toEqual({ ok: true })
     const first = await mock.invoke('tmdb.get', { path: 'movie/popular', query: { page: 1, language: 'en-US' } })
-    expect(first).toMatchObject({ results: [{ id: 1, title: 'Ünïcode' }] })
+    expect(typeof first).toBe('string')
+    expect(parseBody(first)).toMatchObject({ results: [{ id: 1, title: 'Ünïcode' }] })
     const sent = requests[requests.length - 1]
     expect(sent.url).toBe('https://api.themoviedb.org/3/movie/popular?language=en-US&page=1')
     expect(sent.credential).toMatchObject({ placement: 'header', name: 'Authorization', prefix: 'Bearer ' })

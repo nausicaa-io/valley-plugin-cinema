@@ -1,5 +1,5 @@
 import { createIndexObserver, type ValleyPluginApi } from '@valley/plugin-sdk'
-import { EMPTY_LIBRARY, buildLibrary, normalizeFolder, type Library, type LocalItem } from '../model/library'
+import { EMPTY_LIBRARY, createLibraryBuilder, normalizeFolder, type Library, type LocalItem } from '../model/library'
 import { bestMatch, toPage, type Media, type EpisodeDetail, type PersonDetail, type TitleCard, type TitleDetail } from '../model/tmdb'
 import { titleKey, toSaved, toggleListed, type CinemaState, type Match, type SavedTitle } from '../model/state'
 import { normalizeSettings, type CinemaSettings } from '../model/settings'
@@ -37,6 +37,11 @@ export class CinemaStore {
   private matchActive = 0
   private disposed = false
   private routesTimer: ReturnType<typeof setTimeout> | null = null
+  /** Own match writes need no new library scan (30 Nov): with thousands of titles that scan ran once per answer. */
+  private ownWrite = false
+  private buildLibrary = createLibraryBuilder()
+  private localIndex: { library: Library; matches: CinemaState['matches']; byTitle: Map<string, LocalItem> } | null = null
+  private listedIndex: { list: CinemaState['myList']; keys: Set<string> } | null = null
   /** The last loaded title and person pages by `movie:1`/`tv:1`/`person:1`, for the footer, which reads synchronously. */
   readonly loaded = new Map<string, TitleDetail | PersonDetail | EpisodeDetail>()
   /** The trailer playing over a Cinema tab's page, if any. */
@@ -48,7 +53,7 @@ export class CinemaStore {
     this.navigation = new Navigator(normalizeTabRoutes((api.settings.get() as Record<string, unknown>).tabRoutes))
     this.settings = normalizeSettings(api.settings.get())
     this.offs.push(
-      this.persistence.subscribe(() => { this.bump(); this.queueMatches() }),
+      this.persistence.subscribe(() => { this.bump(); if (!this.ownWrite) this.queueMatches() }),
       this.navigation.subscribe(() => { this.bump(); this.scheduleRoutesSave() }),
       api.settings.subscribe(() => {
         const previous = this.settings
@@ -67,6 +72,10 @@ export class CinemaStore {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }
   }
+
+  /** `subscribe` and `version` bound once, for `useSyncExternalStore`. */
+  readonly subscribeStable = (listener: () => void): (() => void) => this.subscribe(listener)
+  readonly getVersion = (): number => this.version
 
   private bump(): void {
     if (this.disposed) return
@@ -96,6 +105,7 @@ export class CinemaStore {
     void this.observer?.dispose().catch(() => {})
     this.observer = null
     this.library = EMPTY_LIBRARY
+    this.buildLibrary = createLibraryBuilder()
     if (!root) { this.indexStatus = 'ready'; this.bump(); return }
     this.indexStatus = 'loading'
     const observer = createIndexObserver(this.api, { pathPrefix: root, fields: ['mtimeMs', 'size'] })
@@ -103,7 +113,7 @@ export class CinemaStore {
     const read = (): void => {
       const snapshot = observer.getSnapshot()
       this.indexStatus = snapshot.status
-      this.library = buildLibrary(snapshot.entries, root)
+      this.library = this.buildLibrary(snapshot.entries, root)
       this.bump()
       this.queueMatches()
     }
@@ -150,8 +160,9 @@ export class CinemaStore {
   // ---- watchlist -----------------------------------------------------------
 
   isListed(title: { media: Media; id: number }): boolean {
-    const key = titleKey(title)
-    return this.state.myList.some((entry) => titleKey(entry) === key)
+    const list = this.state.myList
+    if (this.listedIndex?.list !== list) this.listedIndex = { list, keys: new Set(list.map(titleKey)) }
+    return this.listedIndex.keys.has(titleKey(title))
   }
 
   toggleListed(title: TitleCard | SavedTitle): void {
@@ -167,11 +178,20 @@ export class CinemaStore {
 
   /** The local item that a TMDB title is, if the library holds it. */
   localFor(media: Media, id: number): LocalItem | undefined {
-    for (const item of this.library.items) {
-      const match = this.state.matches[item.key]
-      if (match && match.media === media && match.id === id) return item
+    const { library } = this
+    const { matches } = this.state
+    if (this.localIndex?.library !== library || this.localIndex.matches !== matches) {
+      // The first library item matched to a title wins, as the scan before 30 Nov did.
+      const byTitle = new Map<string, LocalItem>()
+      for (const item of library.items) {
+        const match = matches[item.key]
+        if (!match) continue
+        const key = titleKey(match)
+        if (!byTitle.has(key)) byTitle.set(key, item)
+      }
+      this.localIndex = { library, matches, byTitle }
     }
-    return undefined
+    return this.localIndex.byTitle.get(`${media}:${id}`)
   }
 
   identify(item: LocalItem, card: TitleCard | null): void {
@@ -210,7 +230,10 @@ export class CinemaStore {
       if (!page.results.length && item.year !== null) page = toPage(await this.tmdb.get(`search/${item.kind}`, { query: item.title, include_adult: this.settings.includeAdult }), item.kind)
       if (this.disposed || item.key in this.state.matches) return
       const best = bestMatch(page.results, item.title, item.year)
-      this.persistence.update((state) => (item.key in state.matches ? state : { ...state, matches: { ...state.matches, [item.key]: best ? toSaved(best) : null } }), { matchKeys: [item.key] })
+      this.ownWrite = true
+      try {
+        this.persistence.update((state) => (item.key in state.matches ? state : { ...state, matches: { ...state.matches, [item.key]: best ? toSaved(best) : null } }), { matchKeys: [item.key] })
+      } finally { this.ownWrite = false }
     } catch {
       // A failed search (offline, rate limit) is tried again on the next library or credential change.
     }

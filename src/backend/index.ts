@@ -66,6 +66,11 @@ export function register(api: PluginBackendApi): () => void {
       const input = object(payload)
       return tmdb.get(input.path, input.query)
     }),
+    api.rpc.handle('tmdb.drop', async (payload) => {
+      const input = object(payload)
+      await tmdb.drop(input.path, input.query)
+      return { ok: true }
+    }),
     api.rpc.handle('tmdb.image', (payload) => {
       const input = object(payload)
       return tmdb.image(input.path, input.size)

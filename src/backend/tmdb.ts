@@ -36,26 +36,15 @@ export const IMAGE_SIZES = new Set(['w92', 'w185', 'w300', 'w342', 'w500', 'w780
 
 const refused = (code: string, message: string): Error => Object.assign(new Error(message), { code, outcome: 'not-applied' as const, retryable: false })
 
-const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-export function decodeBase64(value: string): Uint8Array {
-  const clean = value.replace(/[^A-Za-z0-9+/]/g, '')
-  const out = new Uint8Array(Math.floor((clean.length * 3) / 4))
-  let buffer = 0
-  let bits = 0
-  let index = 0
-  for (const char of clean) {
-    buffer = (buffer << 6) | B64.indexOf(char)
-    bits += 6
-    if (bits >= 8) {
-      bits -= 8
-      out[index++] = (buffer >> bits) & 0xff
-    }
-  }
-  return out.subarray(0, index)
-}
-
-export function jsonFromBase64(value: string): unknown {
-  return JSON.parse(new TextDecoder().decode(decodeBase64(value)))
+/**
+ * A TMDB answer as it travels to the page (30 Nov): the response body's bytes
+ * as a binary string (one character per byte), never parsed here. The
+ * backend runs in a small interpreter where a base64 loop and JSON.parse of a
+ * 100 KB title answer took over a second; `atob` is native, and the page's
+ * engine reads UTF-8 and parses JSON in well under a millisecond.
+ */
+export function bodyText(base64: string): string {
+  return atob(base64)
 }
 
 /** The request query, checked against the allowed parameters and sorted so equal requests share one cache entry. */
@@ -77,15 +66,22 @@ export function tmdbQuery(path: unknown, query: unknown): { path: string; search
 }
 
 type Credential = { handle: string; kind: 'token' | 'key' }
+type Lane = 'data' | 'image'
+type Image = { base64: string; mime: string }
+
+const DETAIL_PATH = /^(?:(?:movie|tv)\/\d+(?:\/season\/\d+(?:\/episode\/\d+)?)?|person\/\d+)$/
 
 export class Tmdb {
   private credential: Promise<Credential | null> | null = null
   private active = 0
-  private waiting: Array<() => void> = []
+  /** Catalogue answers go before images (30 Nov): a filter click never waits behind the last grid's posters. */
+  private waiting: Record<Lane, Array<() => void>> = { data: [], image: [] }
+  /** Equal requests in flight share one answer, so two views asking at once cost one read. */
+  private inFlight = new Map<string, Promise<unknown>>()
 
   constructor(private readonly api: PluginBackendApi) {}
 
-  forget(): void { this.credential = null }
+  forget(): void { this.credential = null; this.inFlight.clear() }
 
   async state(): Promise<'absent' | 'ok' | 'unreadable'> {
     for (const name of [TOKEN, KEY]) {
@@ -106,39 +102,63 @@ export class Tmdb {
     return this.credential
   }
 
-  private async slot<T>(work: () => Promise<T>): Promise<T> {
-    if (this.active >= PARALLEL) await new Promise<void>((resolve) => this.waiting.push(resolve))
-    this.active++
+  private async slot<T>(lane: Lane, work: () => Promise<T>): Promise<T> {
+    if (this.active >= PARALLEL) await new Promise<void>((resolve) => this.waiting[lane].push(resolve))
+    else this.active++
     try { return await work() } finally {
-      this.active--
-      this.waiting.shift()?.()
+      const next = this.waiting.data.shift() ?? this.waiting.image.shift()
+      // The finished request's place passes straight to the next one waiting.
+      if (next) next()
+      else this.active--
     }
   }
 
-  private async send(request: PluginFetchRequest): Promise<Awaited<ReturnType<PluginBackendApi['network']['fetch']>>> {
-    let response = await this.slot(() => this.api.network.fetch(request))
+  private async send(request: PluginFetchRequest, lane: Lane): Promise<Awaited<ReturnType<PluginBackendApi['network']['fetch']>>> {
+    let response = await this.slot(lane, () => this.api.network.fetch(request))
     if (response.status === 429) {
       await new Promise((resolve) => setTimeout(resolve, 1200))
-      response = await this.slot(() => this.api.network.fetch(request))
+      response = await this.slot(lane, () => this.api.network.fetch(request))
     }
     return response
   }
 
-  /** One allowed TMDB read with the stored credential; cached for hours so browsing stays fast and quiet. */
+  private shared<T>(key: string, load: () => Promise<T>): Promise<T> {
+    const running = this.inFlight.get(key) as Promise<T> | undefined
+    if (running) return running
+    const pending = load().finally(() => { if (this.inFlight.get(key) === pending) this.inFlight.delete(key) })
+    this.inFlight.set(key, pending)
+    return pending
+  }
+
+  /**
+   * One allowed TMDB read with the stored credential, cached for hours so
+   * browsing stays fast and quiet. The answer is the body as a binary string
+   * (see `bodyText`); entries cached before 30 Nov are parsed objects, which
+   * the page accepts as they are. The cache is written after the answer is
+   * handed back, never before.
+   */
   async get(path: unknown, query: unknown): Promise<unknown> {
     const checked = tmdbQuery(path, query)
     const cacheKey = `${checked.path}?${checked.search}`
-    const cached = await this.api.cache.get('api', cacheKey).catch(() => undefined)
-    if (cached !== undefined) return cached
-    const credential = await this.resolve()
-    if (!credential) throw refused('NO_CREDENTIAL', 'Add a TMDB API key in Settings → Cinema')
-    const body = await this.request(checked.path, checked.search, credential)
-    const detail = /^(?:(?:movie|tv)\/\d+(?:\/season\/\d+(?:\/episode\/\d+)?)?|person\/\d+)$/.test(checked.path)
-    await this.api.cache.set('api', cacheKey, body, { ttlMs: detail ? DETAIL_CACHE_MS : API_CACHE_MS }).catch(() => {})
-    return body
+    return this.shared(`api|${cacheKey}`, async () => {
+      const cached = await this.api.cache.get('api', cacheKey).catch(() => undefined)
+      if (cached !== undefined) return cached
+      const credential = await this.resolve()
+      if (!credential) throw refused('NO_CREDENTIAL', 'Add a TMDB API key in Settings → Cinema')
+      const body = bodyText(await this.request(checked.path, checked.search, credential))
+      void this.api.cache.set('api', cacheKey, body, { ttlMs: DETAIL_PATH.test(checked.path) ? DETAIL_CACHE_MS : API_CACHE_MS }).catch(() => {})
+      return body
+    })
   }
 
-  private async request(path: string, search: string, credential: Credential): Promise<unknown> {
+  /** Forgets one cached answer, when the page could not read it. */
+  async drop(path: unknown, query: unknown): Promise<void> {
+    const checked = tmdbQuery(path, query)
+    await this.api.cache.delete('api', `${checked.path}?${checked.search}`).catch(() => false)
+  }
+
+  /** The base64 body of one TMDB read; a 401 forgets the credential. */
+  private async request(path: string, search: string, credential: Credential): Promise<string> {
     const response = await this.send({
       url: `https://${API_HOST}/3/${path}${search ? `?${search}` : ''}`,
       method: 'GET',
@@ -148,11 +168,11 @@ export class Tmdb {
       credential: credential.kind === 'token'
         ? { handle: credential.handle, placement: 'header', name: 'Authorization', prefix: 'Bearer ' }
         : { handle: credential.handle, placement: 'query', name: 'api_key' }
-    })
+    }, 'data')
     if (response.status === 401) { this.credential = null; throw refused('UNAUTHORIZED', 'TMDB refused the API key') }
     if (response.status === 404) throw refused('NOT_FOUND', 'TMDB has no such title')
     if (response.status < 200 || response.status >= 300) throw Object.assign(new Error(`TMDB answered ${response.status}`), { code: 'TMDB_ERROR', retryable: true })
-    return jsonFromBase64(response.bodyBase64)
+    return response.bodyBase64
   }
 
   /** Stores a credential only after TMDB accepted it, tried under a scratch name so a rejected one never replaces the saved one. */
@@ -182,17 +202,19 @@ export class Tmdb {
   }
 
   /** A poster, backdrop, still or portrait as base64 bytes; images need no credential. */
-  async image(path: unknown, size: unknown): Promise<{ base64: string; mime: string }> {
+  async image(path: unknown, size: unknown): Promise<Image> {
     if (typeof path !== 'string' || !/^\/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|svg)$/.test(path)) throw refused('INVALID_PATH', 'Not a TMDB image')
     if (typeof size !== 'string' || !IMAGE_SIZES.has(size)) throw refused('INVALID_INPUT', 'Not a TMDB image size')
     const cacheKey = `${size}${path}`
-    const cached = await this.api.cache.get<{ base64: string; mime: string }>('images', cacheKey).catch(() => undefined)
-    if (cached) return cached
-    const response = await this.send({ url: `https://${IMAGE_HOST}/t/p/${size}${path}`, method: 'GET', timeoutMs: 15000, maxResponseBytes: IMAGE_MAX_BYTES })
-    if (response.status !== 200) throw Object.assign(new Error(`TMDB image answered ${response.status}`), { code: 'TMDB_ERROR', retryable: response.status >= 500 })
-    const mime = path.endsWith('.png') ? 'image/png' : path.endsWith('.svg') ? 'image/svg+xml' : 'image/jpeg'
-    const result = { base64: response.bodyBase64, mime }
-    await this.api.cache.set('images', cacheKey, result, { ttlMs: IMAGE_CACHE_MS }).catch(() => {})
-    return result
+    return this.shared(`images|${cacheKey}`, async () => {
+      const cached = await this.api.cache.get<Image>('images', cacheKey).catch(() => undefined)
+      if (cached) return cached
+      const response = await this.send({ url: `https://${IMAGE_HOST}/t/p/${size}${path}`, method: 'GET', timeoutMs: 15000, maxResponseBytes: IMAGE_MAX_BYTES }, 'image')
+      if (response.status !== 200) throw Object.assign(new Error(`TMDB image answered ${response.status}`), { code: 'TMDB_ERROR', retryable: response.status >= 500 })
+      const mime = path.endsWith('.png') ? 'image/png' : path.endsWith('.svg') ? 'image/svg+xml' : 'image/jpeg'
+      const result = { base64: response.bodyBase64, mime }
+      void this.api.cache.set('images', cacheKey, result, { ttlMs: IMAGE_CACHE_MS }).catch(() => {})
+      return result
+    })
   }
 }

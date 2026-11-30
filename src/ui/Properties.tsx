@@ -4,12 +4,14 @@ import { React, api } from '../runtime'
 import { plural, uiText } from '../localization'
 import { useImage, useImageState } from '../data/images'
 import { MAIN_INSTANCE, type Route } from '../data/navigation'
-import { ageOn, detailQuery, episodeQuery, knownForCredits, personQuery, toDetail, toEpisodeDetail, toPerson, toReviews, type CrewMember, type Media, type PersonCredit, type Provider, type Review, type TitleDetail } from '../model/tmdb'
+import { ageOn, detailQuery, episodeQuery, knownForCredits, personQuery, toEpisodeDetail, toReviews, type CrewMember, type Media, type PersonCredit, type Provider, type Review, type TitleDetail } from '../model/tmdb'
 import { episodeFile, type LocalItem } from '../model/library'
 import { currentStore } from '../data/store'
-import { useAsync, useStore, type Async } from './hooks'
+import { sameList, useAsync, useStoreValue, useTmdbValue, lazyMemo, derived, type Async } from './hooks'
+import type { CinemaStore } from '../data/store'
 import { SkeletonLine, fileLabel, playFile } from './parts'
-import { formatRuntime } from './TitlePage'
+import { formatRuntime, titleDetail } from './TitlePage'
+import { personDetail } from './PersonPage'
 import { departmentLabel, episodeCode, formatDate, formatMoney, formatNumber, formatSize, languageName } from './format'
 import { External, Play, Star } from './icons'
 
@@ -25,11 +27,16 @@ const REVIEW_LINES_FOLDED = 8
 
 /** The route of the Cinema tab Properties describes. */
 function useRoute(context: MetadataPanelSegmentContext): Route {
-  const store = useStore()
-  return store.navigation.route(context.tab?.instanceId ?? context.subject?.instanceId ?? MAIN_INSTANCE)
+  const instanceId = context.tab?.instanceId ?? context.subject?.instanceId ?? MAIN_INSTANCE
+  return useStoreValue((store) => store.navigation.route(instanceId))
 }
 
-function titleOf(route: Route, store: ReturnType<typeof useStore>): { media: Media; id: number } | null {
+/** The title a route shows; the same object while it stays the same title, so selectors can compare it. */
+function useTitle(route: Route): { media: Media; id: number } | null {
+  return useStoreValue((store) => titleOf(route, store), (a, b) => a === b || (!!a && !!b && a.media === b.media && a.id === b.id))
+}
+
+function titleOf(route: Route, store: CinemaStore): { media: Media; id: number } | null {
   if (route.page === 'title') return { media: route.media, id: route.id }
   if (route.page === 'episode') return { media: 'tv', id: route.id }
   if (route.page === 'local') {
@@ -41,14 +48,10 @@ function titleOf(route: Route, store: ReturnType<typeof useStore>): { media: Med
 }
 
 function useDetail(title: { media: Media; id: number } | null): Async<TitleDetail> | null {
-  const store = useStore()
-  const region = store.settings.region
-  const detail = useAsync(title && store.credential === 'ok' ? `${title.media}/${title.id}|${region}` : null, async () => {
-    const value = toDetail(await store.tmdb.get(`${title!.media}/${title!.id}`, detailQuery(title!.media)), title!.media, region)
-    if (!value) throw Object.assign(new Error('Not a title'), { code: 'NOT_FOUND' })
-    return value
-  })
-  return title && store.credential === 'ok' ? detail : null
+  const [region, ready] = useStoreValue((store) => [store.settings.region, store.credential === 'ok'] as const, sameList)
+  const media = title?.media ?? 'movie'
+  const detail = useTmdbValue(title && ready ? `${media}/${title.id}|${region}` : null, `${media}/${title?.id ?? 0}`, detailQuery(media), (raw) => titleDetail(raw, media, region))
+  return title && ready ? detail : null
 }
 
 function Frame({ children }: { children: ReactNode }): ReactElement {
@@ -123,7 +126,7 @@ export function ProviderLogo({ provider }: { provider: Provider }): ReactElement
   const url = useImage({ tmdb: provider.logo, size: 'w92' })
   return (
     <span className="cn-provider" title={provider.name}>
-      {url ? <img src={url} alt="" draggable={false} /> : <span className="cn-provider-fallback">{provider.name.slice(0, 2)}</span>}
+      {url ? <img src={url} alt="" draggable={false} decoding="async" /> : <span className="cn-provider-fallback">{provider.name.slice(0, 2)}</span>}
       <span className="cn-provider-name">{provider.name}</span>
     </span>
   )
@@ -171,7 +174,7 @@ function DetailHeader({ detail }: { detail: TitleDetail }): ReactElement {
   const { url: poster, pending: posterPending } = useImageState({ tmdb: detail.poster, size: 'w342' })
   return (
     <div className="cn-props-header">
-      <span className={`cn-props-poster${posterPending ? ' cn-pending' : ''}`}>{poster ? <img src={poster} alt="" draggable={false} /> : null}</span>
+      <span className={`cn-props-poster${posterPending ? ' cn-pending' : ''}`}>{poster ? <img src={poster} alt="" draggable={false} decoding="async" /> : null}</span>
       <span className="cn-props-title">
         <strong>{detail.title}</strong>
         {detail.tagline && <em>{detail.tagline}</em>}
@@ -182,41 +185,43 @@ function DetailHeader({ detail }: { detail: TitleDetail }): ReactElement {
 }
 
 function LibrarySummary(): ReactElement {
-  const store = useStore()
-  const { items } = store.library
-  const episodes = items.filter((item) => item.kind === 'tv').reduce((total, item) => total + item.files.length, 0)
-  const size = items.reduce((total, item) => total + item.files.reduce((sum, file) => sum + (file.size ?? 0), 0), 0)
+  const [library, matches, myList, credential, settings] = useStoreValue((store) => [store.library, store.state.matches, store.state.myList, store.credential, store.settings] as const, sameList)
+  const { items } = library
+  const counts = React.useMemo(() => ({
+    episodes: items.filter((item) => item.kind === 'tv').reduce((total, item) => total + item.files.length, 0),
+    size: items.reduce((total, item) => total + item.files.reduce((sum, file) => sum + (file.size ?? 0), 0), 0),
+    movies: items.filter((item) => item.kind === 'movie').length,
+    series: items.filter((item) => item.kind === 'tv').length,
+    unmatched: items.filter((item) => !matches[item.key]).length
+  }), [items, matches])
+  const { episodes, size } = counts
   return (
     <>
       <Heading>{uiText('nav.downloads')}</Heading>
       <Rows rows={[
         [uiText('library.all'), String(items.length)],
-        [uiText('library.movie'), String(items.filter((item) => item.kind === 'movie').length)],
-        [uiText('library.tv'), String(items.filter((item) => item.kind === 'tv').length)],
+        [uiText('library.movie'), String(counts.movies)],
+        [uiText('library.tv'), String(counts.series)],
         [uiText('properties.episodes'), String(episodes)],
-        [uiText('library.unmatched'), String(items.filter((item) => !store.match(item)).length)],
+        [uiText('library.unmatched'), String(counts.unmatched)],
         [uiText('properties.size'), formatSize(size)],
-        [uiText('settings.libraryPath.title'), <span className="cn-props-path" title={store.settings.libraryPath}>{store.settings.libraryPath || '—'}</span>]
+        [uiText('settings.libraryPath.title'), <span className="cn-props-path" title={settings.libraryPath}>{settings.libraryPath || '—'}</span>]
       ]} />
       <Heading>{uiText('properties.catalogue')}</Heading>
       <Rows rows={[
-        [uiText('nav.myList'), String(store.state.myList.length)],
-        ['TMDB', store.credential === 'ok' ? uiText('settings.key.stateOk') : uiText('settings.key.stateAbsent')],
-        [uiText('settings.region.title'), store.settings.region]
+        [uiText('nav.myList'), String(myList.length)],
+        ['TMDB', credential === 'ok' ? uiText('settings.key.stateOk') : uiText('settings.key.stateAbsent')],
+        [uiText('settings.region.title'), settings.region]
       ]} />
     </>
   )
 }
 
 function PersonDetails({ id }: { id: number }): ReactElement {
-  const store = useStore()
-  const person = useAsync(store.credential === 'ok' ? `person/${id}` : null, async () => {
-    const value = toPerson(await store.tmdb.get(`person/${id}`, personQuery()))
-    if (!value) throw Object.assign(new Error('Not a person'), { code: 'NOT_FOUND' })
-    return value
-  })
+  const credential = useStoreValue((store) => store.credential)
+  const person = useTmdbValue(credential === 'ok' ? `person/${id}` : null, `person/${id}`, personQuery(), personDetail)
   const portrait = useImage(person.status === 'ready' ? { tmdb: person.value.profile, size: 'w342' } : null)
-  if (store.credential !== 'ok') return <Frame><Waiting state={null} /></Frame>
+  if (credential !== 'ok') return <Frame><Waiting state={null} /></Frame>
   if (person.status !== 'ready') return <Frame><Waiting state={person} /></Frame>
   const value = person.value
   const today = new Date().toISOString().slice(0, 10)
@@ -225,7 +230,7 @@ function PersonDetails({ id }: { id: number }): ReactElement {
   return (
     <Frame>
       <div className="cn-props-header">
-        <span className="cn-props-poster">{portrait ? <img src={portrait} alt="" draggable={false} /> : null}</span>
+        <span className="cn-props-poster">{portrait ? <img src={portrait} alt="" draggable={false} decoding="async" /> : null}</span>
         <span className="cn-props-title"><strong>{value.name}</strong>{value.knownFor && <em>{departmentLabel(value.knownFor)}</em>}</span>
       </div>
       <Rows rows={[
@@ -251,15 +256,14 @@ function PersonDetails({ id }: { id: number }): ReactElement {
 }
 
 function EpisodeDetails({ showId, season, episode }: { showId: number; season: number; episode: number }): ReactElement {
-  const store = useStore()
-  const detail = useAsync(store.credential === 'ok' ? `tv/${showId}/season/${season}/episode/${episode}` : null, async () => {
-    const value = toEpisodeDetail(await store.tmdb.get(`tv/${showId}/season/${season}/episode/${episode}`, episodeQuery()), showId)
+  const [credential, local] = useStoreValue((store) => [store.credential, store.localFor('tv', showId)] as const, sameList)
+  const detail = useTmdbValue(credential === 'ok' ? `tv/${showId}/season/${season}/episode/${episode}` : null, `tv/${showId}/season/${season}/episode/${episode}`, episodeQuery(), (raw) => {
+    const value = derived(raw, `episode:${showId}`, () => toEpisodeDetail(raw, showId))
     if (!value) throw Object.assign(new Error('Not an episode'), { code: 'NOT_FOUND' })
     return value
   })
-  const local = store.localFor('tv', showId)
   const file = episodeFile(local, season, episode)
-  if (store.credential !== 'ok') return <Frame><Waiting state={null} /></Frame>
+  if (credential !== 'ok') return <Frame><Waiting state={null} /></Frame>
   if (detail.status !== 'ready') return <Frame><Waiting state={detail} /></Frame>
   const value = detail.value
   const directors = value.crew.filter((person) => person.job === 'Director')
@@ -295,10 +299,10 @@ function DetailsSegment(context: MetadataPanelSegmentContext): ReactElement {
 }
 
 function TitleDetails({ context, route }: { context: MetadataPanelSegmentContext; route: Route }): ReactElement {
-  const store = useStore()
-  const title = titleOf(route, store)
+  const store = currentStore()
+  const title = useTitle(route)
   const detail = useDetail(title)
-  const local = title ? store.localFor(title.media, title.id) : route.page === 'local' ? store.library.byKey.get(route.key) : undefined
+  const local = useStoreValue((value) => (title ? value.localFor(title.media, title.id) : route.page === 'local' ? value.library.byKey.get(route.key) : undefined))
   if (!title) {
     if (route.page === 'local' && local) return <Frame><Heading>{local.title}</Heading><Note>{uiText('local.identifyHint')}</Note><LocalSection item={local} /></Frame>
     return <Frame><LibrarySummary /></Frame>
@@ -350,13 +354,13 @@ function TitleDetails({ context, route }: { context: MetadataPanelSegmentContext
 }
 
 function Portrait({ path, name }: { path: string | null; name: string }): ReactElement {
-  const { url, pending } = useImageState({ tmdb: path, size: 'w185' })
-  return <span className={`cn-props-portrait${pending ? ' cn-pending' : ''}`}>{url ? <img src={url} alt="" draggable={false} /> : pending ? null : name.slice(0, 1)}</span>
+  const { url, pending, ref } = useImageState({ tmdb: path, size: 'w185' }, { lazy: true })
+  return <span ref={ref} className={`cn-props-portrait${pending ? ' cn-pending' : ''}`}>{url ? <img src={url} alt="" draggable={false} decoding="async" /> : pending ? null : name.slice(0, 1)}</span>
 }
 
 /** A person in a list; a click opens their page in the Cinema tab (⌘-click: a new tab). */
-function PersonRow({ id, name, role, profile }: { id: number; name: string; role: string; profile: string | null }): ReactElement {
-  const store = useStore()
+const PersonRow = lazyMemo(function PersonRow({ id, name, role, profile }: { id: number; name: string; role: string; profile: string | null }): ReactElement {
+  const store = currentStore()
   const open = (event: React.MouseEvent): void => store.go({ page: 'person', id }, { newTab: event.metaKey || event.ctrlKey || event.button === 1 })
   return (
     <button type="button" className="cn-props-person" onClick={open} onAuxClick={(event) => { if (event.button === 1) open(event) }} title={name}>
@@ -364,20 +368,20 @@ function PersonRow({ id, name, role, profile }: { id: number; name: string; role
       <span className="cn-props-person-text"><span className="cn-props-person-name">{name}</span>{role && <span className="cn-props-person-role">{role}</span>}</span>
     </button>
   )
-}
+})
 
 /** A title in a list (a person's work); a click opens it. */
-function CreditRow({ credit }: { credit: PersonCredit }): ReactElement {
-  const store = useStore()
-  const { url, pending } = useImageState({ tmdb: credit.poster, size: 'w92' })
+const CreditRow = lazyMemo(function CreditRow({ credit }: { credit: PersonCredit }): ReactElement {
+  const store = currentStore()
+  const { url, pending, ref } = useImageState({ tmdb: credit.poster, size: 'w92' }, { lazy: true })
   const open = (event: React.MouseEvent): void => store.go({ page: 'title', media: credit.media, id: credit.id }, { newTab: event.metaKey || event.ctrlKey || event.button === 1 })
   return (
     <button type="button" className="cn-props-person" onClick={open} onAuxClick={(event) => { if (event.button === 1) open(event) }} title={credit.title}>
-      <span className={`cn-props-thumb${pending ? ' cn-pending' : ''}`}>{url ? <img src={url} alt="" draggable={false} /> : null}</span>
+      <span ref={ref} className={`cn-props-thumb${pending ? ' cn-pending' : ''}`}>{url ? <img src={url} alt="" draggable={false} decoding="async" /> : null}</span>
       <span className="cn-props-person-text"><span className="cn-props-person-name">{credit.title}</span><span className="cn-props-person-role">{[credit.year, credit.roles.slice(0, 2).join(', ')].filter(Boolean).join(' · ')}</span></span>
     </button>
   )
-}
+})
 
 export function crewByDepartment(crew: readonly CrewMember[]): Array<{ department: string; people: Array<{ id: number; name: string; jobs: string[]; profile: string | null }> }> {
   const groups = new Map<string, Map<number, { id: number; name: string; jobs: string[]; profile: string | null }>>()
@@ -393,8 +397,7 @@ export function crewByDepartment(crew: readonly CrewMember[]): Array<{ departmen
 }
 
 function CastSegment(context: MetadataPanelSegmentContext): ReactElement {
-  const store = useStore()
-  const title = titleOf(useRoute(context), store)
+  const title = useTitle(useRoute(context))
   const detail = useDetail(title)
   const [showAll, setShowAll] = React.useState(false)
   if (!title) return <Frame><Note>{uiText('properties.openTitle')}</Note></Frame>
@@ -447,10 +450,11 @@ export async function loadReviews(get: (path: string, query: Record<string, stri
 }
 
 function ReviewsSegment(context: MetadataPanelSegmentContext): ReactElement {
-  const store = useStore()
-  const title = titleOf(useRoute(context), store)
+  const store = currentStore()
+  const credential = useStoreValue((value) => value.credential)
+  const title = useTitle(useRoute(context))
   const [pages, setPages] = React.useState(1)
-  const key = title && store.credential === 'ok' ? `${title.media}/${title.id}/reviews|${pages}` : null
+  const key = title && credential === 'ok' ? `${title.media}/${title.id}/reviews|${pages}` : null
   const reviews = useAsync(key, async () => {
     const all: Review[] = []
     let totalPages = 1
@@ -465,7 +469,7 @@ function ReviewsSegment(context: MetadataPanelSegmentContext): ReactElement {
   })
   React.useEffect(() => setPages(1), [title?.media, title?.id])
   if (!title) return <Frame><Note>{uiText('properties.openTitle')}</Note></Frame>
-  if (store.credential !== 'ok') return <Frame><Waiting state={null} /></Frame>
+  if (credential !== 'ok') return <Frame><Waiting state={null} /></Frame>
   if (reviews.status !== 'ready') return <Frame><Waiting state={reviews} /></Frame>
   const { all, totalPages, english } = reviews.value
   return (

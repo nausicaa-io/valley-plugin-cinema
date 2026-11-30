@@ -3,7 +3,8 @@ import { React, api } from '../runtime'
 import { plural, uiText } from '../localization'
 import { useImage } from '../data/images'
 import { toPage, type TitleCard } from '../model/tmdb'
-import { useAsync, useStore } from './hooks'
+import { currentStore } from '../data/store'
+import { sameList, useAsync, useStoreValue } from './hooks'
 import { Button, Empty, Hero, fileLabel, playFile, routeOf } from './parts'
 import { Check, Folder, Play, Search, X } from './icons'
 
@@ -26,13 +27,15 @@ function Candidate({ card, chosen, onPick }: { card: TitleCard; chosen: boolean;
  * searches TMDB so the user can say which film or series it is.
  */
 export function LocalPage({ itemKey, instanceId }: { itemKey: string; instanceId: string }): ReactElement {
-  const store = useStore()
-  const item = store.library.byKey.get(itemKey)
-  const match = item ? store.match(item) : undefined
+  const store = currentStore()
+  const [item, match, credential, includeAdult] = useStoreValue((value) => {
+    const found = value.library.byKey.get(itemKey)
+    return [found, found ? value.match(found) : undefined, value.credential, value.settings.includeAdult] as const
+  }, sameList)
   const [draft, setDraft] = React.useState(item?.title ?? '')
   const [query, setQuery] = React.useState(item?.title ?? '')
   const kind = item?.kind ?? 'movie'
-  const results = useAsync(item && store.credential === 'ok' && query.trim() ? `identify:${kind}:${query}` : null, async () => toPage(await store.tmdb.get(`search/${kind}`, { query: query.trim(), include_adult: store.settings.includeAdult }), kind).results.slice(0, 12))
+  const results = useAsync(item && credential === 'ok' && query.trim() ? `identify:${kind}:${query}` : null, async () => toPage(await store.tmdb.get(`search/${kind}`, { query: query.trim(), include_adult: includeAdult }), kind).results.slice(0, 12))
   if (!item) return <div className="cn-body"><Empty title={uiText('local.missing')} /></div>
   const pick = (card: TitleCard): void => {
     store.identify(item, card)

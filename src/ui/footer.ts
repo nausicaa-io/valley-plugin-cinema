@@ -62,6 +62,25 @@ function factsFor(store: CinemaStore, route: Route): PageFacts {
   }
 }
 
+interface LibraryCounts { titles: number; films: number; series: number; episodes: number; unmatched: number; size: number }
+let countsFor: { library: CinemaStore['library']; matches: CinemaStore['state']['matches']; counts: LibraryCounts } | null = null
+
+/** The library's totals, counted once per library and matches (30 Nov), not on every footer read. */
+function libraryCounts(store: CinemaStore): LibraryCounts {
+  const { library } = store
+  const { matches } = store.state
+  if (countsFor?.library === library && countsFor.matches === matches) return countsFor.counts
+  const counts: LibraryCounts = { titles: library.items.length, films: 0, series: 0, episodes: 0, unmatched: 0, size: 0 }
+  for (const item of library.items) {
+    if (item.kind === 'movie') counts.films++
+    else { counts.series++; counts.episodes += item.files.length }
+    if (!matches[item.key]) counts.unmatched++
+    for (const file of item.files) counts.size += file.size ?? 0
+  }
+  countsFor = { library, matches, counts }
+  return counts
+}
+
 export function footerSnapshot(store: CinemaStore, route: Route): Record<string, WorkspaceDetailValue> {
   const facts = factsFor(store, route)
   const items: Record<string, WorkspaceDetailValue> = {}
@@ -78,16 +97,14 @@ export function footerSnapshot(store: CinemaStore, route: Route): Record<string,
   items.inLibrary = (facts.playPath || local) ? { text: uiText('title.inLibrary') } : { available: false }
   items.play = facts.playPath ? { text: uiText('title.play') } : { available: false }
   items.trailer = facts.trailer ? { text: uiText('properties.trailer') } : { available: false }
-  const library = store.library.items
-  const episodes = library.filter((item) => item.kind === 'tv').reduce((total, item) => total + item.files.length, 0)
-  const size = library.reduce((total, item) => total + item.files.reduce((sum, file) => sum + (file.size ?? 0), 0), 0)
+  const { titles, films, series, episodes, unmatched, size } = libraryCounts(store)
   // The footer shows "name · value"; Info shows the bare value beside the name.
   const count = (item: FooterItem, value: string | number): void => set(item, labelled(item, value), value)
-  count('libraryTitles', library.length)
-  count('libraryFilms', library.filter((item) => item.kind === 'movie').length)
-  count('librarySeries', library.filter((item) => item.kind === 'tv').length)
+  count('libraryTitles', titles)
+  count('libraryFilms', films)
+  count('librarySeries', series)
   count('libraryEpisodes', episodes)
-  count('libraryUnmatched', library.filter((item) => !store.match(item)).length)
+  count('libraryUnmatched', unmatched)
   if (size) count('librarySize', formatSize(size))
   else set('librarySize', '')
   count('myList', store.state.myList.length)
@@ -98,6 +115,9 @@ export function footerSnapshot(store: CinemaStore, route: Route): Record<string,
 export function registerFooter(api: ValleyPluginApi): () => void {
   const listeners = new Set<() => void>()
   const routeOf = (context: WorkspaceDetailsContext): Route => currentStore().navigation.route(context.instanceId ?? MAIN_INSTANCE)
+  // One snapshot per tab, kept while nothing it shows changed; its revision moves only when the items do (30 Nov).
+  const snapshots = new Map<string, { version: number; json: string; revision: number; items: Record<string, WorkspaceDetailValue> }>()
+  let revision = 0
   const provider: WorkspaceDetailsProvider = {
     id: 'cinema.details',
     label: 'Cinema',
@@ -108,7 +128,19 @@ export function registerFooter(api: ValleyPluginApi): () => void {
     subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener) } },
     getSnapshot: (context) => {
       const store = currentStore()
-      return { items: footerSnapshot(store, routeOf(context)), revision: String(store.version) }
+      const id = `${context.instanceId ?? MAIN_INSTANCE}|${api.ui.language()}`
+      const known = snapshots.get(id)
+      if (known?.version === store.version) return { items: known.items, revision: String(known.revision) }
+      const items = footerSnapshot(store, routeOf(context))
+      const json = JSON.stringify(items)
+      if (known && known.json === json) {
+        known.version = store.version
+        return { items: known.items, revision: String(known.revision) }
+      }
+      const next = { version: store.version, json, revision: ++revision, items }
+      snapshots.set(id, next)
+      if (snapshots.size > 60) snapshots.delete(snapshots.keys().next().value!)
+      return { items, revision: String(next.revision) }
     },
     invoke: (context, itemId) => {
       const store = currentStore()

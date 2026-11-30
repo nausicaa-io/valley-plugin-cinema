@@ -27,7 +27,7 @@ import {
   type EpisodeDetail, type Media, type PersonDetail, type TitleCard, type TitleDetail
 } from '../model/tmdb'
 import type { SavedTitle } from '../model/state'
-import { isNewTab, useAsync, useStore, type Async } from './hooks'
+import { isNewTab, useAsync, useStoreData, type Async } from './hooks'
 import { departmentLabel, episodeCode, formatDate } from './format'
 import { formatRuntime } from './TitlePage'
 import { Attribution, Button, ListButton, PosterCard, Rating, playFile, routeOf } from './parts'
@@ -41,7 +41,7 @@ const searchYear = (media: Media): string => (media === 'movie' ? 'primary_relea
 
 /** The TMDB title a block names: its id as written, else the best search match. */
 function useTitleCard(ref: TitleRef): Found<TitleCard> {
-  const store = useStore()
+  const store = useStoreData()
   const region = store.settings.region
   const known = ref.id !== null && ref.media !== null
   const key = store.credential !== 'ok' ? null : known
@@ -69,7 +69,7 @@ function useTitleCard(ref: TitleRef): Found<TitleCard> {
 
 /** The same request and cache entry as the title page, so opening it from the block is instant. */
 function useTitleDetail(card: { media: Media; id: number } | null): Found<TitleDetail> {
-  const store = useStore()
+  const store = useStoreData()
   const region = store.settings.region
   const key = card && store.credential === 'ok' ? `${card.media}/${card.id}|${region}` : null
   return useAsync<TitleDetail | null>(key, async () => toDetail(await store.tmdb.get(`${card!.media}/${card!.id}`, detailQuery(card!.media)), card!.media, region))
@@ -120,7 +120,7 @@ function Line({ label, children }: { label: string; children: ReactNode }): Reac
 }
 
 function TitleCardView({ detail, details }: { detail: TitleDetail; details: readonly FenceDetail[] }): ReactElement {
-  const store = useStore()
+  const store = useStoreData()
   const poster = useImage({ tmdb: detail.poster, size: 'w342' })
   const local = store.localFor(detail.media, detail.id)
   const go = (event: ReactMouseEvent): void => open(routeOf(detail), event)
@@ -192,7 +192,7 @@ function FenceTitle({ titleRef, style, details }: { titleRef: TitleRef; style: F
 // ---- episodes ------------------------------------------------------------
 
 function EpisodeCardView({ show, episode, style }: { show: TitleCard; episode: EpisodeDetail; style: FenceStyle }): ReactElement {
-  const store = useStore()
+  const store = useStoreData()
   const still = useImage(style === 'inline' ? { tmdb: show.poster, size: 'w92' } : { tmdb: episode.still ?? show.backdrop, size: 'w780' })
   const file = episodeFile(store.localFor('tv', show.id), episode.season, episode.episode)
   const code = episodeCode(episode.season, episode.episode)
@@ -224,7 +224,7 @@ function EpisodeCardView({ show, episode, style }: { show: TitleCard; episode: E
 }
 
 function FenceEpisode({ titleRef, season, episode, style }: { titleRef: TitleRef; season: number; episode: number; style: FenceStyle }): ReactElement | null {
-  const store = useStore()
+  const store = useStoreData()
   const show = useTitleCard(titleRef)
   const id = show.status === 'ready' ? show.value?.id ?? null : null
   const path = id !== null ? `tv/${id}/season/${season}/episode/${episode}` : null
@@ -283,7 +283,7 @@ function PersonView({ person, style }: { person: PersonDetail; style: FenceStyle
 }
 
 function FencePerson({ id, query, style }: { id: number | null; query: string; style: FenceStyle }): ReactElement | null {
-  const store = useStore()
+  const store = useStoreData()
   const ready = store.credential === 'ok'
   const found = useAsync<number | null>(id === null && ready ? `fence-person:${query}:${store.settings.includeAdult}` : null, async () => toPersonResults(await store.tmdb.get('search/multi', { query, include_adult: store.settings.includeAdult }))[0]?.id ?? null)
   const personId = id ?? (found.status === 'ready' ? found.value : null)
@@ -300,7 +300,7 @@ function Many({ style, children }: { style: FenceStyle; children: ReactNode }): 
 }
 
 function MyList({ media, style, details, limit }: { media: Media | null; style: FenceStyle; details: readonly FenceDetail[]; limit: number | null }): ReactElement {
-  const store = useStore()
+  const store = useStoreData()
   const entries = store.state.myList.filter((entry) => !media || entry.media === media).slice(0, limit ?? undefined)
   if (!entries.length) return <Note>{uiText('myList.empty')}</Note>
   return (
@@ -333,7 +333,7 @@ function Content({ fence }: { fence: CinemaFence }): ReactElement | null {
 }
 
 export function CinemaFenceView({ code }: { code: string }): ReactElement {
-  const store = useStore()
+  const store = useStoreData()
   const fence = React.useMemo(() => parseCinemaFence(code), [code])
   if (!fence.target) return <Note>{uiText('fence.empty')}</Note>
   const needsTmdb = fence.target.kind !== 'myList' || fence.style === 'card'

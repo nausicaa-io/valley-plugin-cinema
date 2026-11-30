@@ -4,7 +4,9 @@ import { plural, uiText } from '../localization'
 import { useImageState } from '../data/images'
 import { episodeFile, type LocalItem } from '../model/library'
 import { detailQuery, toDetail, toEpisodes, type Episode, type Media, type Person, type TitleDetail } from '../model/tmdb'
-import { isNewTab, useAsync, useStore } from './hooks'
+import { currentStore, type CinemaStore } from '../data/store'
+import { useHoverPrefetch } from '../data/prefetch'
+import { derived, isNewTab, lazyMemo, sameList, useStoreValue, useTmdbValue } from './hooks'
 import { formatDate } from './format'
 import { Attribution, Button, Empty, Hero, HeroSkeleton, ListButton, LoadingCards, PersonArt, PosterCard, Rating, Shelf, SkeletonLine, fileLabel, playFile } from './parts'
 import { Check, Film, Folder, Play, Question } from './icons'
@@ -24,6 +26,13 @@ export function TitleSkeleton(): ReactElement {
   )
 }
 
+/** A title's details from its TMDB answer, made once per answer and region; NOT_FOUND when it is not a title. */
+export function titleDetail(raw: unknown, media: Media, region: string): TitleDetail {
+  const value = derived(raw, `detail:${media}:${region}`, () => toDetail(raw, media, region))
+  if (!value) throw Object.assign(new Error('Not a title'), { code: 'NOT_FOUND' })
+  return value
+}
+
 export function formatRuntime(minutes: number | null): string {
   if (!minutes) return ''
   const hours = Math.floor(minutes / 60)
@@ -31,17 +40,18 @@ export function formatRuntime(minutes: number | null): string {
   return hours ? uiText('title.runtimeHours', { hours, minutes: rest }) : uiText('title.runtimeMinutes', { minutes })
 }
 
-function PersonCard({ person }: { person: Person }): ReactElement {
-  const store = useStore()
+const PersonCard = lazyMemo(function PersonCard({ person }: { person: Person }): ReactElement {
+  const store = currentStore()
+  const hover = useHoverPrefetch()
   const open = (event: React.MouseEvent): void => store.go({ page: 'person', id: person.id }, { newTab: isNewTab(event) })
   return (
-    <button type="button" className="cn-person" onClick={open} onAuxClick={(event) => { if (event.button === 1) open(event) }} title={person.name}>
+    <button type="button" className="cn-person" onClick={open} onAuxClick={(event) => { if (event.button === 1) open(event) }} onPointerEnter={(event) => hover.enter(event, { page: 'person', id: person.id })} onPointerLeave={hover.leave} title={person.name}>
       <PersonArt profile={person.profile} name={person.name} />
       <span className="cn-person-name">{person.name}</span>
       {person.role && <span className="cn-person-role">{person.role}</span>}
     </button>
   )
-}
+})
 
 /** Episode rows' shape while a season loads (30 Nov: no spinner, nothing moves when they arrive). */
 export function EpisodeSkeletons({ count }: { count: number }): ReactElement {
@@ -62,9 +72,9 @@ export function EpisodeSkeletons({ count }: { count: number }): ReactElement {
 }
 
 /** One episode: a click opens its page; the play button on the still plays the library's file. */
-export function EpisodeRow({ showId, episode, local, current = false }: { showId: number; episode: Episode; local: LocalItem | undefined; current?: boolean }): ReactElement {
-  const store = useStore()
-  const { url: still, pending } = useImageState({ tmdb: episode.still, size: 'w300' })
+export const EpisodeRow = lazyMemo(function EpisodeRow({ showId, episode, local, current = false }: { showId: number; episode: Episode; local: LocalItem | undefined; current?: boolean }): ReactElement {
+  const store = currentStore()
+  const { url: still, pending, ref } = useImageState({ tmdb: episode.still, size: 'w300' }, { lazy: true })
   const file = episodeFile(local, episode.season, episode.episode)
   const open = (event: React.MouseEvent | React.KeyboardEvent): void => store.go({ page: 'episode', id: showId, season: episode.season, episode: episode.episode }, { newTab: 'button' in event ? isNewTab(event) : false })
   return (
@@ -77,8 +87,8 @@ export function EpisodeRow({ showId, episode, local, current = false }: { showId
       onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(event) } }}
       aria-current={current || undefined}
     >
-      <span className={`cn-episode-art${pending ? ' cn-pending' : ''}`}>
-        {still ? <img src={still} alt="" draggable={false} /> : pending ? null : <span className="cn-episode-number">{episode.episode}</span>}
+      <span ref={ref} className={`cn-episode-art${pending ? ' cn-pending' : ''}`}>
+        {still ? <img src={still} alt="" draggable={false} decoding="async" /> : pending ? null : <span className="cn-episode-number">{episode.episode}</span>}
         {file && (
           <button type="button" className="cn-episode-play" title={uiText('title.playEpisode', { name: fileLabel(file) })} aria-label={uiText('title.playEpisode', { name: fileLabel(file) })} onClick={(event) => { event.stopPropagation(); playFile(file, event) }}>
             <Play />
@@ -96,15 +106,14 @@ export function EpisodeRow({ showId, episode, local, current = false }: { showId
       </span>
     </div>
   )
-}
+})
 
 function Seasons({ detail, local }: { detail: TitleDetail; local: LocalItem | undefined }): ReactElement | null {
-  const store = useStore()
   const { SelectField } = api.ui.settings
   const firstLocal = local?.files.find((file) => file.season !== null)?.season
   const initial = detail.seasons.find((season) => season.number === firstLocal)?.number ?? detail.seasons[0]?.number ?? 1
   const [season, setSeason] = React.useState(initial)
-  const episodes = useAsync(`tv/${detail.id}/season/${season}`, async () => toEpisodes(await store.tmdb.get(`tv/${detail.id}/season/${season}`)))
+  const episodes = useTmdbValue(`tv/${detail.id}/season/${season}`, `tv/${detail.id}/season/${season}`, undefined, (raw) => derived(raw, 'episodes', () => toEpisodes(raw)))
   if (!detail.seasons.length) return null
   const localSeasons = new Set(local?.files.map((file) => file.season) ?? [])
   return (
@@ -132,7 +141,7 @@ function Seasons({ detail, local }: { detail: TitleDetail; local: LocalItem | un
 }
 
 function LocalFiles({ item }: { item: LocalItem }): ReactElement {
-  const store = useStore()
+  const store = currentStore()
   return (
     <section className="cn-section">
       <div className="cn-section-head">
@@ -153,7 +162,7 @@ function LocalFiles({ item }: { item: LocalItem }): ReactElement {
 }
 
 /** Directors (films) or creators (series) as links to their pages; a name TMDB gives no id for stays text. */
-function creatorLinks(value: TitleDetail, store: ReturnType<typeof useStore>): ReactElement[] {
+function creatorLinks(value: TitleDetail, store: CinemaStore): ReactElement[] {
   const people = value.media === 'tv' ? value.creatorPeople : value.crew.filter((person) => person.job === 'Director')
   return value.creators.map((name, index) => {
     const person = people.find((entry) => entry.name === name)
@@ -168,20 +177,15 @@ function creatorLinks(value: TitleDetail, store: ReturnType<typeof useStore>): R
 
 /** A film or series: banner, facts, the library's files, seasons and episodes, cast and similar titles. */
 export function TitlePage({ media, id, onTitle }: { media: Media; id: number; onTitle: (title: string) => void }): ReactElement {
-  const store = useStore()
-  const region = store.settings.region
-  const detail = useAsync(store.credential === 'ok' ? `${media}/${id}|${region}` : null, async () => {
-    const value = toDetail(await store.tmdb.get(`${media}/${id}`, detailQuery(media)), media, region)
-    if (!value) throw Object.assign(new Error('Not a title'), { code: 'NOT_FOUND' })
-    return value
-  })
+  const store = currentStore()
+  const [region, credential, local] = useStoreValue((value) => [value.settings.region, value.credential, value.localFor(media, id)] as const, sameList)
+  const detail = useTmdbValue(credential === 'ok' ? `${media}/${id}|${region}` : null, `${media}/${id}`, detailQuery(media), (raw) => titleDetail(raw, media, region))
   React.useEffect(() => {
     if (detail.status !== 'ready') return
     onTitle(detail.value.title)
     store.remember(`${media}:${id}`, detail.value)
   }, [detail])
-  const local = store.localFor(media, id)
-  if (store.credential !== 'ok') return <div className="cn-body"><Empty title={uiText('credential.title')}>{uiText('credential.description')}</Empty></div>
+  if (credential !== 'ok') return <div className="cn-body"><Empty title={uiText('credential.title')}>{uiText('credential.description')}</Empty></div>
   if (detail.status === 'loading') return <TitleSkeleton />
   if (detail.status === 'error') return <div className="cn-body"><Empty title={uiText('error.title')}>{detail.code === 'NOT_FOUND' ? uiText('error.NOT_FOUND') : uiText('error.generic')}</Empty></div>
   const value = detail.value

@@ -5,7 +5,8 @@ import { plural, uiText } from '../localization'
 import { MAIN_INSTANCE, type Route } from '../data/navigation'
 import { toGenres, type Media, type TitleCard } from '../model/tmdb'
 import type { LocalItem } from '../model/library'
-import { isNewTab, useAsync, usePagedTmdb, useStore, useTmdbPage, type PageSource } from './hooks'
+import { currentStore, type CinemaStore } from '../data/store'
+import { isNewTab, lazyMemo, sameList, useAsync, usePagedTmdb, useStoreValue, useTmdbPage, type PageSource } from './hooks'
 import { Attribution, Button, Empty, Grid, Hero, HeroSkeleton, ListButton, LoadingCards, SkeletonLine, LocalCard, PosterCard, Rating, Shelf, playFile, routeOf } from './parts'
 import { BROWSE_SHELVES, HOME_SHELVES, discoverSource, genreSource, shelfById, type ShelfDefinition } from './shelves'
 import { TitlePage } from './TitlePage'
@@ -138,8 +139,8 @@ function PageHero({ card }: { card: TitleCard | null | undefined }): ReactElemen
 }
 
 function CardHero({ card }: { card: TitleCard }): ReactElement {
-  const store = useStore()
-  const local = store.localFor(card.media, card.id)
+  const store = currentStore()
+  const local = useStoreValue((value) => value.localFor(card.media, card.id))
   return (
     <Hero
       backdrop={card.backdrop}
@@ -159,8 +160,9 @@ function CardHero({ card }: { card: TitleCard }): ReactElement {
 }
 
 function NeedsCredential(): ReactElement {
-  const store = useStore()
-  if (store.credential === 'checking') return <><HeroSkeleton /><div className="cn-body"><LoadingShelves /></div></>
+  const store = currentStore()
+  const credential = useStoreValue((value) => value.credential)
+  if (credential === 'checking') return <><HeroSkeleton /><div className="cn-body"><LoadingShelves /></div></>
   return (
     <div className="cn-body">
       <Empty
@@ -172,7 +174,7 @@ function NeedsCredential(): ReactElement {
           </div>
         )}
       >
-        {store.credential === 'unreadable' ? uiText('credential.unreadable') : uiText('credential.description')}
+        {credential === 'unreadable' ? uiText('credential.unreadable') : uiText('credential.description')}
       </Empty>
     </div>
   )
@@ -182,23 +184,25 @@ function LoadingShelves(): ReactElement {
   return <>{[0, 1, 2].map((index) => <Shelf key={index} title=" "><LoadingCards /></Shelf>)}</>
 }
 
+const HOME_HERO: PageSource = { path: 'trending/all/week' }
+
 function CatalogueHome(): ReactElement {
-  const store = useStore()
-  const region = store.settings.region
-  const hero = useHeroCard({ path: 'trending/all/week' })
-  const localMatched = store.library.items.filter((item) => store.match(item))
+  const store = currentStore()
+  const [region, myList, library, matches] = useStoreValue((value) => [value.settings.region, value.state.myList, value.library, value.state.matches] as const, sameList)
+  const hero = useHeroCard(HOME_HERO)
+  const recentMatched = React.useMemo(() => library.items.filter((item) => matches[item.key]).sort((a, b) => b.addedAt - a.addedAt).slice(0, 20), [library, matches])
   return (
     <>
       <PageHero card={hero} />
       <div className="cn-body">
-        {store.state.myList.length > 0 && (
+        {myList.length > 0 && (
           <Shelf title={uiText('nav.myList')} onMore={(event) => store.go({ page: 'myList' }, { newTab: isNewTab(event) })}>
-            {store.state.myList.slice(0, 20).map((entry) => <PosterCard key={`${entry.media}:${entry.id}`} title={entry} />)}
+            {myList.slice(0, 20).map((entry) => <PosterCard key={`${entry.media}:${entry.id}`} title={entry} />)}
           </Shelf>
         )}
-        {localMatched.length > 0 && (
+        {recentMatched.length > 0 && (
           <Shelf title={uiText('shelf.fromLibrary')} onMore={(event) => store.go({ page: 'downloads' }, { newTab: isNewTab(event) })}>
-            {[...localMatched].sort((a, b) => b.addedAt - a.addedAt).slice(0, 20).map((item) => <LocalCard key={item.key} item={item} />)}
+            {recentMatched.map((item) => <LocalCard key={item.key} item={item} />)}
           </Shelf>
         )}
         {HOME_SHELVES.map((shelf) => (
@@ -211,11 +215,15 @@ function CatalogueHome(): ReactElement {
 }
 
 function BrowsePage({ media }: { media: Media }): ReactElement {
-  const store = useStore()
-  const region = store.settings.region
+  const store = currentStore()
+  const [region, credential] = useStoreValue((value) => [value.settings.region, value.credential] as const, sameList)
   const shelves = BROWSE_SHELVES[media]
-  const hero = useHeroCard(shelves[0].source(region))
-  const genres = useAsync(store.credential === 'ok' ? `genres:${media}` : null, async () => toGenres(await store.tmdb.get(`genre/${media}/list`)))
+  const heroSource = React.useMemo(() => shelves[0].source(region), [shelves, region])
+  const hero = useHeroCard(heroSource)
+  const genres = useAsync(credential === 'ok' ? `genres:${media}` : null, async () => toGenres(await store.tmdb.get(`genre/${media}/list`)), () => {
+    const raw = store.tmdb.peek(`genre/${media}/list`)
+    return raw === undefined ? undefined : toGenres(raw)
+  })
   return (
     <>
       <PageHero card={hero} />
@@ -256,8 +264,7 @@ function PagedGrid({ source, title }: { source: PageSource; title?: string }): R
 }
 
 function MyListPage(): ReactElement {
-  const store = useStore()
-  const list = store.state.myList
+  const list = useStoreValue((value) => value.state.myList)
   return (
     <div className="cn-body">
       {list.length ? <Grid>{list.map((entry) => <PosterCard key={`${entry.media}:${entry.id}`} title={entry} />)}</Grid> : <Empty title={uiText('myList.empty')}>{uiText('myList.emptyDescription')}</Empty>}
@@ -265,15 +272,16 @@ function MyListPage(): ReactElement {
   )
 }
 
-function filterItems(items: readonly LocalItem[], filter: 'all' | 'movie' | 'tv' | 'unmatched', store: ReturnType<typeof useStore>): LocalItem[] {
+function filterItems(items: readonly LocalItem[], filter: 'all' | 'movie' | 'tv' | 'unmatched', store: CinemaStore): LocalItem[] {
   if (filter === 'all') return [...items]
   if (filter === 'unmatched') return items.filter((item) => !store.match(item))
   return items.filter((item) => item.kind === filter)
 }
 
 function LibraryHome(): ReactElement {
-  const store = useStore()
-  const { items } = store.library
+  const store = currentStore()
+  const [library, , myList, credential] = useStoreValue((value) => [value.library, value.state.matches, value.state.myList, value.credential] as const, sameList)
+  const { items } = library
   if (!items.length) return <div className="cn-body"><LibraryEmpty /></div>
   const recent = [...items].sort((a, b) => b.addedAt - a.addedAt)
   const heroItem = recent.find((item) => store.match(item)?.backdrop) ?? recent[0]
@@ -302,21 +310,21 @@ function LibraryHome(): ReactElement {
         <Shelf title={uiText('library.movie')} onMore={go('movie')} empty={!movies.length}>{movies.map((item) => <LocalCard key={item.key} item={item} />)}</Shelf>
         <Shelf title={uiText('library.tv')} onMore={go('tv')} empty={!series.length}>{series.map((item) => <LocalCard key={item.key} item={item} />)}</Shelf>
         <Shelf title={uiText('library.unmatched')} onMore={go('unmatched')} empty={!unmatched.length}>{unmatched.map((item) => <LocalCard key={item.key} item={item} />)}</Shelf>
-        {store.state.myList.length > 0 && (
+        {myList.length > 0 && (
           <Shelf title={uiText('nav.myList')} onMore={(event) => store.go({ page: 'myList' }, { newTab: isNewTab(event) })}>
-            {store.state.myList.slice(0, 20).map((entry) => <PosterCard key={`${entry.media}:${entry.id}`} title={entry} />)}
+            {myList.slice(0, 20).map((entry) => <PosterCard key={`${entry.media}:${entry.id}`} title={entry} />)}
           </Shelf>
         )}
-        {store.credential === 'ok' && <Attribution />}
+        {credential === 'ok' && <Attribution />}
       </div>
     </>
   )
 }
 
 function LibraryEmpty(): ReactElement {
-  const store = useStore()
-  const folder = store.settings.libraryPath.trim()
-  if (store.indexStatus === 'loading') return <api.ui.ContentLoader label={uiText('library.loading')} />
+  const [libraryPath, indexStatus] = useStoreValue((value) => [value.settings.libraryPath, value.indexStatus] as const, sameList)
+  const folder = libraryPath.trim()
+  if (indexStatus === 'loading') return <api.ui.ContentLoader label={uiText('library.loading')} />
   return (
     <Empty title={folder ? uiText('library.emptyTitle') : uiText('library.noFolder')} action={<Button icon={<Settings />} onClick={() => api.workspace.openOwnSettings()}>{uiText('credential.open')}</Button>}>
       {folder ? uiText('library.emptyDescription', { folder }) : uiText('library.noFolderDescription')}
@@ -325,8 +333,9 @@ function LibraryEmpty(): ReactElement {
 }
 
 function LibraryPage({ filter }: { filter: 'all' | 'movie' | 'tv' | 'unmatched' }): ReactElement {
-  const store = useStore()
-  const items = filterItems(store.library.items, filter, store)
+  const store = currentStore()
+  const [library, matches] = useStoreValue((value) => [value.library, value.state.matches] as const, sameList)
+  const items = React.useMemo(() => filterItems(library.items, filter, store), [library, matches, filter])
   return (
     <div className="cn-body">
       {items.length ? <Grid>{items.map((item) => <LocalCard key={item.key} item={item} />)}</Grid> : <LibraryEmpty />}
@@ -335,18 +344,19 @@ function LibraryPage({ filter }: { filter: 'all' | 'movie' | 'tv' | 'unmatched' 
 }
 
 function SearchPage({ query }: { query: string }): ReactElement {
-  const store = useStore()
+  const [library, matches, credential, includeAdult] = useStoreValue((value) => [value.library, value.state.matches, value.credential, value.settings.includeAdult] as const, sameList)
   const needle = query.trim().toLowerCase()
-  const local = needle
-    ? store.library.items.filter((item) => item.title.toLowerCase().includes(needle) || (store.match(item)?.title.toLowerCase().includes(needle) ?? false))
-    : []
-  const remote = usePagedTmdb(needle && store.credential === 'ok' ? { path: 'search/multi', query: { query: query.trim(), include_adult: store.settings.includeAdult } } : null)
+  const local = React.useMemo(() => (needle
+    ? library.items.filter((item) => item.title.toLowerCase().includes(needle) || (matches[item.key]?.title.toLowerCase().includes(needle) ?? false))
+    : []), [library, matches, needle])
+  const source = React.useMemo<PageSource | null>(() => (needle && credential === 'ok' ? { path: 'search/multi', query: { query: query.trim(), include_adult: includeAdult } } : null), [needle, credential, query, includeAdult])
+  const remote = usePagedTmdb(source)
   const cards = remote.cards.filter((card) => card.media === 'movie' || card.media === 'tv')
   if (!needle) return <div className="cn-body"><Empty title={uiText('search.title')}>{uiText('search.hint')}</Empty></div>
   return (
     <div className="cn-body">
       {local.length > 0 && <Shelf title={uiText('search.inLibrary')}>{local.map((item) => <LocalCard key={item.key} item={item} />)}</Shelf>}
-      {store.credential === 'ok' && (
+      {credential === 'ok' && (
         <>
           <h2 className="cn-section-title">{uiText('search.catalogue')}</h2>
           {cards.length ? <Grid>{cards.map((card) => <PosterCard key={`${card.media}:${card.id}`} title={card} />)}</Grid> : remote.loading ? <Grid><LoadingCards count={12} /></Grid> : <p className="cn-muted">{uiText('search.none')}</p>}
@@ -354,23 +364,22 @@ function SearchPage({ query }: { query: string }): ReactElement {
           <Attribution />
         </>
       )}
-      {!local.length && store.credential !== 'ok' && <p className="cn-muted">{uiText('search.none')}</p>}
+      {!local.length && credential !== 'ok' && <p className="cn-muted">{uiText('search.none')}</p>}
     </div>
   )
 }
 
-function RouteView({ route, instanceId, onTitle }: { route: Route; instanceId: string; onTitle: (title: string) => void }): ReactElement {
-  const store = useStore()
+/** The route's page; it redraws only when its own route, the key state or the region changes. */
+const RouteView = lazyMemo(function RouteView({ route, instanceId, onTitle }: { route: Route; instanceId: string; onTitle: (title: string) => void }): ReactElement {
+  const [credential, region] = useStoreValue((value) => [value.credential, value.settings.region] as const, sameList)
   const catalogue = route.page === 'browse' || route.page === 'genre' || route.page === 'shelf' || route.page === 'home'
-  if (catalogue && store.credential !== 'ok') return <NeedsCredential />
+  const gridSource = React.useMemo(() => (route.page === 'genre' ? discoverSource(route, region) : route.page === 'shelf' ? shelfById(route.shelf)?.source(region) ?? null : null), [route, region])
+  if (catalogue && credential !== 'ok') return <NeedsCredential />
   switch (route.page) {
     case 'home': return <CatalogueHome />
     case 'browse': return <BrowsePage media={route.media} />
-    case 'genre': return <PagedGrid source={discoverSource(route, store.settings.region)} />
-    case 'shelf': {
-      const shelf = shelfById(route.shelf)
-      return shelf ? <PagedGrid source={shelf.source(store.settings.region)} /> : <CatalogueHome />
-    }
+    case 'genre': return <PagedGrid source={gridSource!} />
+    case 'shelf': return gridSource ? <PagedGrid source={gridSource} /> : <CatalogueHome />
     case 'search': return <SearchPage query={route.query} />
     case 'myList': return <MyListPage />
     case 'downloads': return <LibraryHome />
@@ -380,10 +389,10 @@ function RouteView({ route, instanceId, onTitle }: { route: Route; instanceId: s
     case 'person': return <PersonPage id={route.id} onTitle={onTitle} />
     case 'episode': return <EpisodePage showId={route.id} season={route.season} episode={route.episode} onTitle={onTitle} />
   }
-}
+})
 
 /** A name for a title page before (or without) its TMDB answer: the library match or the watchlist entry. */
-function knownTitle(store: ReturnType<typeof useStore>, route: Route): string {
+function knownTitle(store: CinemaStore, route: Route): string {
   if (route.page !== 'title' && route.page !== 'episode') return ''
   const media = route.page === 'title' ? route.media : 'tv'
   const local = store.localFor(media, route.id)
@@ -394,25 +403,30 @@ function knownTitle(store: ReturnType<typeof useStore>, route: Route): string {
 
 /** The Cinema page in a main workspace tab: one header row, then the route's page. */
 export function Page({ instanceId: rawInstance, navigation }: MainWorkspaceViewProps): ReactElement {
-  const store = useStore()
+  const store = currentStore()
   const instanceId = rawInstance ?? MAIN_INSTANCE
-  const route = store.navigation.route(instanceId)
+  // The page header needs its route, history and a known name for title pages; nothing else redraws it (30 Nov).
+  const [route, canGoBack, canGoForward, known, credential] = useStoreValue((value) => {
+    const current = value.navigation.route(instanceId)
+    const name = current.page === 'title' || current.page === 'episode' ? knownTitle(value, current) : current.page === 'local' ? value.library.byKey.get(current.key)?.title ?? null : null
+    return [current, value.navigation.canGoBack(instanceId), value.navigation.canGoForward(instanceId), name, value.credential] as const
+  }, sameList)
   const [detailTitle, setDetailTitle] = React.useState('')
   const [query, setQuery] = React.useState(route.page === 'search' ? route.query : '')
   const scroller = React.useRef<HTMLDivElement>(null)
-  const routeKey = JSON.stringify(route)
+  const routeKey = React.useMemo(() => JSON.stringify(route), [route])
   const label = routeLabel(route)
-  const title = route.page === 'title' || route.page === 'person' || route.page === 'episode' ? detailTitle || knownTitle(store, route) : route.page === 'local' ? store.library.byKey.get(route.key)?.title ?? label.title : label.title
+  const title = route.page === 'title' || route.page === 'person' || route.page === 'episode' ? detailTitle || (known ?? '') : route.page === 'local' ? known ?? label.title : label.title
 
   React.useEffect(() => { store.navigation.focus(instanceId) })
   React.useEffect(() => {
     navigation.setController({
-      canGoBack: store.navigation.canGoBack(instanceId),
-      canGoForward: store.navigation.canGoForward(instanceId),
+      canGoBack,
+      canGoForward,
       goBack: () => { store.navigation.back(instanceId) },
       goForward: () => { store.navigation.forward(instanceId) }
     })
-  })
+  }, [canGoBack, canGoForward, instanceId])
   React.useEffect(() => () => navigation.setController(null), [])
   React.useEffect(() => { if (title) api.workspace.setMainTabTitle(title, rawInstance) }, [title, rawInstance])
   React.useEffect(() => {
@@ -445,7 +459,7 @@ export function Page({ instanceId: rawInstance, navigation }: MainWorkspaceViewP
         onHome={home}
         query={query}
         onQuery={setQuery}
-        placeholder={store.credential === 'ok' ? uiText('search.placeholder') : uiText('search.placeholderLibrary')}
+        placeholder={credential === 'ok' ? uiText('search.placeholder') : uiText('search.placeholderLibrary')}
       />
       <div className="cn-scroll" ref={scroller}>
         <RouteView key={routeKey} route={route} instanceId={instanceId} onTitle={setDetailTitle} />
