@@ -241,6 +241,44 @@ describe('images', () => {
   })
 })
 
+describe('lazy images on a shared element', () => {
+  it('loads the image of each hook watching one element, as a library card’s TMDB and folder posters do', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:cinema/shared')
+    URL.revokeObjectURL = vi.fn()
+    const observed: Array<{ callback: IntersectionObserverCallback; targets: Element[] }> = []
+    class Observer {
+      targets: Element[] = []
+      constructor(public callback: IntersectionObserverCallback) { observed.push(this) }
+      observe(target: Element) { this.targets.push(target) }
+      unobserve(target: Element) { this.targets = this.targets.filter((item) => item !== target) }
+      disconnect() { this.targets = [] }
+    }
+    vi.stubGlobal('IntersectionObserver', Observer)
+    function Card(): React.ReactElement {
+      const remote = useImageState({ tmdb: '/poster.jpg', size: 'w342' }, { lazy: true })
+      const own = useImageState(null, { lazy: true })
+      const remoteRef = remote.ref
+      const ownRef = own.ref
+      const ref = React.useCallback((element: Element | null) => { remoteRef(element); ownRef(element) }, [remoteRef, ownRef])
+      return <span ref={ref} data-testid="card">{remote.url ?? (remote.pending ? 'pending' : 'none')}</span>
+    }
+    try {
+      setup()
+      render(<Card />)
+      await settle()
+      expect(screen.getByTestId('card').textContent).toBe('pending')
+      const observer = observed[0]
+      expect(observer.targets).toHaveLength(1)
+      act(() => { observer.callback([{ isIntersecting: true, target: observer.targets[0] } as IntersectionObserverEntry], observer as never) })
+      await waitFor(() => expect(screen.getByTestId('card').textContent).toBe('blob:cinema/shared'))
+    } finally {
+      vi.unstubAllGlobals()
+      delete (URL as { createObjectURL?: unknown }).createObjectURL
+      delete (URL as { revokeObjectURL?: unknown }).revokeObjectURL
+    }
+  })
+})
+
 describe('store subscriptions', () => {
   it('redraws nothing on the page for changes it does not show', async () => {
     const { store } = setup()

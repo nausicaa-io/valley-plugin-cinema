@@ -128,39 +128,48 @@ export function clearImages(): void {
   for (const entry of entries.values()) revoke(entry.url)
   entries.clear()
   unusedBytes = 0
+  observers = new WeakMap()
 }
 
-type Observer = { observer: IntersectionObserver; callbacks: Map<Element, () => void> }
-const observers = new WeakMap<object, Observer>()
+type Observer = { observer: IntersectionObserver; callbacks: Map<Element, Set<() => void>> }
+let observers = new WeakMap<object, Observer>()
 
 /**
  * Calls `visible` once the element comes near its own document's viewport.
  * Cinema draws into several surface documents from one script, so each
  * document gets its own observer; nested scrollers (shelves) count too.
+ * Several views may watch one element (a library card asks for its TMDB
+ * poster and its folder poster on the same art box): each is called.
  */
 function whenNear(element: Element, visible: () => void): () => void {
   const view = element.ownerDocument?.defaultView as (Window & typeof globalThis) | null
   if (!view?.IntersectionObserver) { visible(); return () => {} }
   let shared = observers.get(view)
   if (!shared) {
-    const callbacks = new Map<Element, () => void>()
+    const callbacks = new Map<Element, Set<() => void>>()
     const options = { rootMargin: LAZY_MARGIN, scrollMargin: LAZY_MARGIN } as IntersectionObserverInit
     const observer = new view.IntersectionObserver((records) => {
       for (const record of records) {
         if (!record.isIntersecting) continue
-        const callback = callbacks.get(record.target)
+        const waiting = callbacks.get(record.target)
         callbacks.delete(record.target)
         observer.unobserve(record.target)
-        callback?.()
+        for (const callback of waiting ?? []) callback()
       }
     }, options)
     shared = { observer, callbacks }
     observers.set(view, shared)
   }
   const { observer, callbacks } = shared
-  callbacks.set(element, visible)
-  observer.observe(element)
-  return () => { if (callbacks.delete(element)) observer.unobserve(element) }
+  let waiting = callbacks.get(element)
+  if (!waiting) { waiting = new Set(); callbacks.set(element, waiting); observer.observe(element) }
+  waiting.add(visible)
+  return () => {
+    const current = callbacks.get(element)
+    if (!current?.delete(visible) || current.size) return
+    callbacks.delete(element)
+    observer.unobserve(element)
+  }
 }
 
 export interface ImageState {
@@ -185,7 +194,7 @@ export function useImageState(source: ImageSource, options: { lazy?: boolean } =
   const [near, setNear] = React.useState(!lazy)
   const ref = React.useCallback((next: Element | null) => setElement(next), [])
   React.useEffect(() => {
-    if (!lazy || near || !element || (key && entries.get(key)?.url)) return
+    if (!lazy || near || !element || !key || entries.get(key)?.url) return
     return whenNear(element, () => setNear(true))
   }, [lazy, near, element, key])
   React.useEffect(() => {
