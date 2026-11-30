@@ -105,10 +105,11 @@ export function footerSnapshot(store: CinemaStore, route: Route): Record<string,
   count('librarySeries', series)
   count('libraryEpisodes', episodes)
   count('libraryUnmatched', unmatched)
-  if (size) count('librarySize', formatSize(size))
-  else set('librarySize', '')
+  // Text items (30 Nov): Info shows `text` as it is, so it holds the bare value and the
+  // footer names it with an icon (the item's name stays its tooltip), never "Library size · Library size · 571 KB".
+  items.librarySize = size ? { text: formatSize(size), visual: { kind: 'icon', name: 'hard-drive' } } : { available: false }
   count('myList', store.state.myList.length)
-  count('tmdb', store.credential === 'ok' ? uiText('settings.key.stateOk').replace(/\.$/, '') : uiText('footer.notConnected'))
+  items.tmdb = { text: store.credential === 'ok' ? uiText('settings.key.stateOk').replace(/\.$/, '') : uiText('footer.notConnected'), visual: { kind: 'icon', name: 'globe' } }
   return items
 }
 

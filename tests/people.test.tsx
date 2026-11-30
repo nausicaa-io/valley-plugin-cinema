@@ -120,6 +120,10 @@ describe('person, episode and trailer pages', () => {
     expect(footer.rating.text).toBe('★ 7.4')
     expect(footer.play).toEqual({ text: 'Play' })
     expect(footer.libraryEpisodes).toEqual({ text: 'Episodes · 1', value: 1 })
+    // Info shows a text item as it is: the bare value, named in the footer by its icon.
+    expect(footer.tmdb).toEqual({ text: 'Connected', visual: { kind: 'icon', name: 'globe' } })
+    expect(footer.librarySize).toMatchObject({ visual: { kind: 'icon', name: 'hard-drive' } })
+    expect(footer.librarySize.text).toMatch(/^[\d.,]+ [KMGT]?B$/)
     expect(FOOTER_DEFAULTS).toEqual(['title', 'rating', 'inLibrary', 'libraryTitles'])
   })
 })
