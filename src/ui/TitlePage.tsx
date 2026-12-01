@@ -8,6 +8,7 @@ import { currentStore, type CinemaStore } from '../data/store'
 import { useHoverPrefetch } from '../data/prefetch'
 import { derived, isNewTab, lazyMemo, sameList, useStoreValue, useTmdbValue } from './hooks'
 import { formatDate } from './format'
+import { FileRow, playVersion } from './Downloads'
 import { Attribution, Button, Empty, Hero, HeroSkeleton, ListButton, LoadingCards, PersonArt, PosterCard, Rating, Shelf, SkeletonLine, fileLabel, playFile } from './parts'
 import { Check, Film, Folder, Play, Question } from './icons'
 
@@ -149,13 +150,7 @@ function LocalFiles({ item }: { item: LocalItem }): ReactElement {
         <button type="button" className="cn-link" onClick={(event) => store.go({ page: 'local', key: item.key }, { newTab: isNewTab(event) })}><Question />{uiText('local.wrongMatch')}</button>
       </div>
       <div className="cn-files">
-        {item.files.map((file) => (
-          <div key={file.path} className="cn-file">
-            <button type="button" className="cn-file-play" onClick={(event) => playFile(file, event)} title={uiText('title.play')} aria-label={uiText('title.playEpisode', { name: fileLabel(file) })}><Play /></button>
-            <span className="cn-file-name" title={file.path}>{fileLabel(file)}</span>
-            <button type="button" className="cn-file-reveal" onClick={() => api.workspace.revealInFiles(file.path)} title={uiText('menu.revealInFiles')} aria-label={uiText('menu.revealInFiles')}><Folder /></button>
-          </div>
-        ))}
+        {item.files.map((file) => <FileRow key={file.path} file={file} />)}
       </div>
     </section>
   )
@@ -217,7 +212,7 @@ export function TitlePage({ media, id, onTitle }: { media: Media; id: number; on
         overview={value.overview}
         actions={(
           <>
-            {firstFile && <Button primary icon={<Play />} onClick={(event) => playFile(firstFile, event)}>{media === 'tv' ? uiText('title.playEpisode', { name: fileLabel(firstFile) }) : uiText('title.play')}</Button>}
+            {firstFile && <Button primary icon={<Play />} onClick={(event) => (media === 'movie' ? playVersion(local!.files, event) : playFile(firstFile, event))}>{media === 'tv' ? uiText('title.playEpisode', { name: fileLabel(firstFile) }) : uiText('title.play')}</Button>}
             <ListButton title={value} />
             {value.trailer && <Button icon={<Film />} onClick={() => store.playTrailer(value.trailer!, value.title)}>{uiText('properties.trailer')}</Button>}
           </>

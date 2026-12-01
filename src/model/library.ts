@@ -145,3 +145,39 @@ function build(entries: readonly LibraryEntry[], rootSetting: string, readPath: 
 export function episodeFile(item: LocalItem | undefined, season: number, episode: number): LocalFile | undefined {
   return item?.files.find((file) => file.season === season && file.episode === episode)
 }
+
+const fileOrder = (a: LocalFile, b: LocalFile): number => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0) || a.path.localeCompare(b.path)
+
+/**
+ * Files added to a film with + (1 Dec) join that film's item, whatever their
+ * names say; `assigned` is `CinemaState.files`. The library is returned as it
+ * is when no file moves.
+ */
+export function assignFiles(library: Library, assigned: Readonly<Record<string, { title?: { key: string; title: string; year: number | null } }>>): Library {
+  const moves = library.items.some((item) => item.files.some((file) => {
+    const target = assigned[file.path]?.title
+    return target !== undefined && target.key !== item.key
+  }))
+  if (!moves) return library
+  const items = new Map<string, LocalItem>()
+  const start = (key: string, from: LocalItem, target?: { title: string; year: number | null }): LocalItem => {
+    const existing = library.byKey.get(key)
+    const item: LocalItem = existing
+      ? { ...existing, files: [], addedAt: 0 }
+      : { key, kind: 'movie', title: target?.title ?? from.title, year: target?.year ?? null, files: [], addedAt: 0, poster: from.poster }
+    items.set(key, item)
+    return item
+  }
+  for (const item of library.items) {
+    for (const file of item.files) {
+      const target = assigned[file.path]?.title
+      const key = target?.key ?? item.key
+      const entry = items.get(key) ?? start(key, item, target)
+      entry.files.push(file)
+      entry.addedAt = Math.max(entry.addedAt, file.mtimeMs)
+    }
+  }
+  for (const item of items.values()) if (item.files.length > 1) item.files.sort(fileOrder)
+  const sorted = [...items.values()].sort((a, b) => titleOrder.compare(a.title, b.title) || (a.year ?? 0) - (b.year ?? 0))
+  return { items: sorted, byKey: new Map(sorted.map((item) => [item.key, item])), videoCount: library.videoCount }
+}

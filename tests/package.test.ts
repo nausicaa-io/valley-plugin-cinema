@@ -30,7 +30,7 @@ describe('package declarations', () => {
     expect(config.permissions.storage).toEqual({ realm: true })
     expect(config.permissions.cache.namespaces.map((entry: { id: string }) => entry.id)).toEqual(['api', 'images'])
     expect(config.runtime).toEqual({ ui: 'runtime/index.js', backend: 'runtime/backend.js' })
-    expect(config.provides).toEqual([{ id: 'metadataPanel.segment', kind: 'extension', version: '1.0.0' }, { id: 'workspace.details', kind: 'extension', version: '1.0.0' }])
+    expect(config.provides).toEqual([{ id: 'metadataPanel.segment', kind: 'extension', version: '1.0.0' }, { id: 'workspace.details', kind: 'extension', version: '1.0.0' }, { id: 'workspace.surface', kind: 'extension', version: '1.0.0' }, { id: 'workspace.bookmark', kind: 'service', version: '1.0.0' }])
     // The trailer player is a browser guest (YouTube embed) inside the Cinema page.
     expect(config.drivers).toEqual(['browser'])
     // Without the browser permission the host refuses the guest's session and the player stays black (22 Nov).

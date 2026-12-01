@@ -8,6 +8,7 @@ import { disposeStore, getStore } from '../src/data/store'
 import { Page } from '../src/ui/Page'
 import { Panel } from '../src/ui/Panel'
 import { Settings } from '../src/ui/Settings'
+import { registerSurfaces } from '../src/ui/surfaces'
 
 const ROOT = '.archive/entertainment'
 const LIBRARY = [
@@ -65,6 +66,33 @@ function setup(credential: 'ok' | 'absent' = 'ok', settings: Record<string, unkn
 const navigation = { setController: vi.fn() }
 
 describe('Cinema page', () => {
+  it('gives the host menu a link and a bookmark of the open page, walks Cinema’s history and restores a route', () => {
+    const { mock, store } = setup()
+    const provide = vi.spyOn(mock.api.interop.extensions, 'provide')
+    const off = registerSurfaces(mock.api, store)
+    const surface = provide.mock.calls.map((call) => call[1] as { surface?: string }).find((value) => value.surface === 'main_workspace') as unknown as {
+      getSnapshot(instanceId?: string): { title: string; view: Record<string, unknown>; bookmark?: { title: string; description: string; state: unknown }; navigation: { canGoBack: boolean; goBack(): void } }
+      restore(state: Record<string, unknown>, instanceId?: string): void
+    }
+    const sintel = { page: 'title', media: 'movie', id: 45745 }
+    store.navigation.reset('tab-a', sintel as never)
+    store.setTabTitle('tab-a', 'Sintel')
+    const snapshot = surface.getSnapshot('tab-a')
+    expect(snapshot.view).toEqual({ route: sintel })
+    expect(snapshot.bookmark).toMatchObject({ title: 'Sintel', description: 'Cinema · Film', state: { route: sintel } })
+    surface.restore({ route: { page: 'person', id: 7 } }, 'tab-a')
+    expect(store.navigation.route('tab-a')).toEqual({ page: 'person', id: 7 })
+    expect(surface.getSnapshot('tab-a').navigation.canGoBack).toBe(true)
+    surface.getSnapshot('tab-a').navigation.goBack()
+    expect(store.navigation.route('tab-a')).toEqual(sintel)
+    expect(() => surface.restore({ route: { page: 'nowhere' } }, 'tab-a')).toThrow()
+    expect(surface.getSnapshot().title).toBe('Cinema')
+    surface.restore({ route: sintel }, 'tab-fresh')
+    expect(store.navigation.route('tab-fresh')).toEqual(sintel)
+    expect(surface.getSnapshot('tab-fresh').navigation.canGoBack).toBe(false)
+    off()
+  })
+
   it('shows the catalogue home with a banner and shelves, and opens a title with its files, cast and similar titles', async () => {
     const { store } = setup()
     render(<Page navigation={navigation} />)
@@ -85,6 +113,29 @@ describe('Cinema page', () => {
     expect(mock!.api.workspace.openFile).toHaveBeenCalledWith(`${ROOT}/Movies/Sintel (2010)/Sintel.2010.mkv`, undefined, undefined)
     fireEvent.click(screen.getAllByRole('button', { name: 'My list' })[0])
     expect(store.isListed({ media: 'movie', id: 45745 })).toBe(true)
+  })
+
+  it('adds downloaded files to the open film with + and keeps their language, without the file sorter', async () => {
+    const { mock, store } = setup()
+    const importDropped = vi.spyOn(mock.api.files, 'importDropped').mockImplementation(async (files, options) => files.map((file) => `${options?.folder}/${file.name}`))
+    await waitFor(() => expect(store.state.matches['movie:sintel:2010']).toBeTruthy())
+    store.navigation.reset('main', { page: 'title', media: 'movie', id: 45745 })
+    render(<Page navigation={navigation} />)
+    expect(await screen.findByText('Dragon.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Add downloaded film' }))
+    expect(await screen.findByText('Change')).toBeInTheDocument()
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+    const german = new File(['x'], 'Sintel.German.1080p.mkv')
+    Object.defineProperty(input, 'files', { configurable: true, value: [german, new File(['y'], 'notes.txt')] })
+    fireEvent.change(input)
+    expect(await screen.findByText('Sintel.German.1080p.mkv')).toBeInTheDocument()
+    expect(screen.getByText('Only video files can be added.')).toBeInTheDocument()
+    fireEvent.change(screen.getAllByRole('combobox', { name: 'Language' }).at(-1)!, { target: { value: 'de' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    const folder = `${ROOT}/Movies/Sintel (2010)`
+    await waitFor(() => expect(importDropped).toHaveBeenCalledWith([german], { folder }))
+    await waitFor(() => expect(store.state.files[`${folder}/Sintel.German.1080p.mkv`]).toMatchObject({ language: 'de', title: { key: 'movie:sintel:2010', title: 'Sintel', year: 2010 } }))
+    expect(store.state.matches['movie:sintel:2010']).toMatchObject({ id: 45745, manual: true })
   })
 
   it('lists a series’ episodes and plays the ones the library holds', async () => {

@@ -15,7 +15,8 @@ import { PersonPage } from './PersonPage'
 import { EpisodePage } from './EpisodePage'
 import { TrailerOverlay } from './Trailer'
 import { episodeCode } from './format'
-import { Bookmark, Clapper, Download, Film, Folder, Home, Play, Search, Settings, Tv, User, X } from './icons'
+import { Bookmark, Clapper, Download, Film, Folder, Home, Play, Plus, Search, Settings, Tv, User, X } from './icons'
+import { AddDownloadDialog } from './Downloads'
 
 const SEARCH_DELAY_MS = 300
 
@@ -49,10 +50,11 @@ function routeLabel(route: Route): { title: string; icon: ReactNode } {
   }
 }
 
-function PageHeader({ title, icon, onHome, query, onQuery, placeholder }: {
+function PageHeader({ title, icon, onHome, onAdd, query, onQuery, placeholder }: {
   title: string
   icon: ReactNode
   onHome: (event: ReactMouseEvent) => void
+  onAdd: () => void
   query: string
   onQuery: (value: string) => void
   placeholder: string
@@ -105,9 +107,15 @@ function PageHeader({ title, icon, onHome, query, onQuery, placeholder }: {
           <X />
         </button>
       ) : (
-        <button type="button" className="cn-header-btn cn-header-search-btn" title={placeholder} aria-label={placeholder} onClick={() => setOpen(true)}>
-          <Search />
-        </button>
+        <>
+          {/* + beside search (1 Dec): add downloaded film files to a film. */}
+          <button type="button" className="cn-header-btn cn-header-add-btn" title={uiText('downloads.title')} aria-label={uiText('downloads.title')} onClick={onAdd}>
+            <Plus />
+          </button>
+          <button type="button" className="cn-header-btn cn-header-search-btn" title={placeholder} aria-label={placeholder} onClick={() => setOpen(true)}>
+            <Search />
+          </button>
+        </>
       )}
     </nav>
   )
@@ -415,6 +423,7 @@ export function Page({ instanceId: rawInstance, navigation }: MainWorkspaceViewP
     return [current, value.navigation.canGoBack(instanceId), value.navigation.canGoForward(instanceId), name, value.credential] as const
   }, sameList)
   const [detailTitle, setDetailTitle] = React.useState('')
+  const [adding, setAdding] = React.useState(false)
   const [query, setQuery] = React.useState(route.page === 'search' ? route.query : '')
   const scroller = React.useRef<HTMLDivElement>(null)
   const routeKey = React.useMemo(() => JSON.stringify(route), [route])
@@ -431,7 +440,11 @@ export function Page({ instanceId: rawInstance, navigation }: MainWorkspaceViewP
     })
   }, [canGoBack, canGoForward, instanceId])
   React.useEffect(() => () => navigation.setController(null), [])
-  React.useEffect(() => { if (title) api.workspace.setMainTabTitle(title, rawInstance) }, [title, rawInstance])
+  React.useEffect(() => {
+    if (!title) return
+    api.workspace.setMainTabTitle(title, rawInstance)
+    store.setTabTitle(instanceId, title)
+  }, [title, rawInstance])
   React.useEffect(() => {
     if (scroller.current) scroller.current.scrollTop = 0
     setDetailTitle('')
@@ -460,6 +473,7 @@ export function Page({ instanceId: rawInstance, navigation }: MainWorkspaceViewP
         title={title}
         icon={label.icon}
         onHome={home}
+        onAdd={() => setAdding(true)}
         query={query}
         onQuery={setQuery}
         placeholder={credential === 'ok' ? uiText('search.placeholder') : uiText('search.placeholderLibrary')}
@@ -468,6 +482,7 @@ export function Page({ instanceId: rawInstance, navigation }: MainWorkspaceViewP
         <RouteView key={routeKey} route={route} instanceId={instanceId} onTitle={setDetailTitle} />
       </div>
       <TrailerOverlay instanceId={instanceId} />
+      {adding && <AddDownloadDialog instanceId={instanceId} onClose={() => setAdding(false)} />}
     </div>
   )
 }

@@ -1,7 +1,8 @@
 import { createIndexObserver, type ValleyPluginApi } from '@valley/plugin-sdk'
-import { EMPTY_LIBRARY, createLibraryBuilder, normalizeFolder, type Library, type LocalItem } from '../model/library'
+import { EMPTY_LIBRARY, assignFiles, createLibraryBuilder, normalizeFolder, type Library, type LocalItem } from '../model/library'
+import { normalizeKey } from '../model/filename'
 import { bestMatch, toPage, type Media, type EpisodeDetail, type PersonDetail, type TitleCard, type TitleDetail } from '../model/tmdb'
-import { titleKey, toSaved, toggleListed, type CinemaState, type Match, type SavedTitle } from '../model/state'
+import { movieKey, titleKey, toSaved, toggleListed, withFileInfo, type CinemaState, type FileInfo, type Match, type SavedTitle } from '../model/state'
 import { normalizeSettings, type CinemaSettings } from '../model/settings'
 import { createPersistence, type Persistence } from './persistence'
 import { createTmdbClient, type TmdbClient } from './tmdbClient'
@@ -25,6 +26,9 @@ export class CinemaStore {
   settings: CinemaSettings
   credential: CredentialState = 'checking'
   library: Library = EMPTY_LIBRARY
+  /** The folder as scanned, before files added with + join their films. */
+  private scanned: Library = EMPTY_LIBRARY
+  private assignedFrom: CinemaState['files'] | null = null
   indexStatus: IndexStatus = 'loading'
   version = 0
   private observer: ReturnType<typeof createIndexObserver> | null = null
@@ -44,6 +48,8 @@ export class CinemaStore {
   private listedIndex: { list: CinemaState['myList']; keys: Set<string> } | null = null
   /** The last loaded title and person pages by `movie:1`/`tv:1`/`person:1`, for the footer, which reads synchronously. */
   readonly loaded = new Map<string, TitleDetail | PersonDetail | EpisodeDetail>()
+  /** Each tab's header title, for the host's surface snapshot (bookmarks, ⋯ menu). */
+  readonly tabTitles = new Map<string, string>()
   /** The trailer playing over a Cinema tab's page, if any. */
   trailer: { key: string; title: string; instanceId: string } | null = null
 
@@ -53,7 +59,11 @@ export class CinemaStore {
     this.navigation = new Navigator(normalizeTabRoutes((api.settings.get() as Record<string, unknown>).tabRoutes))
     this.settings = normalizeSettings(api.settings.get())
     this.offs.push(
-      this.persistence.subscribe(() => { this.bump(); if (!this.ownWrite) this.queueMatches() }),
+      this.persistence.subscribe(() => {
+        if (this.state.files !== this.assignedFrom) this.relink()
+        this.bump()
+        if (!this.ownWrite) this.queueMatches()
+      }),
       this.navigation.subscribe(() => { this.bump(); this.scheduleRoutesSave() }),
       api.settings.subscribe(() => {
         const previous = this.settings
@@ -104,7 +114,8 @@ export class CinemaStore {
     this.offObserver?.()
     void this.observer?.dispose().catch(() => {})
     this.observer = null
-    this.library = EMPTY_LIBRARY
+    this.scanned = EMPTY_LIBRARY
+    this.relink()
     this.buildLibrary = createLibraryBuilder()
     if (!root) { this.indexStatus = 'ready'; this.bump(); return }
     this.indexStatus = 'loading'
@@ -113,12 +124,18 @@ export class CinemaStore {
     const read = (): void => {
       const snapshot = observer.getSnapshot()
       this.indexStatus = snapshot.status
-      this.library = this.buildLibrary(snapshot.entries, root)
+      this.scanned = this.buildLibrary(snapshot.entries, root)
+      this.relink()
       this.bump()
       this.queueMatches()
     }
     this.offObserver = observer.subscribe(read)
     read()
+  }
+
+  private relink(): void {
+    this.assignedFrom = this.state.files
+    this.library = assignFiles(this.scanned, this.assignedFrom)
   }
 
   /** Saves each open tab's page so a restored tab reopens where it was (22 Nov). */
@@ -141,6 +158,12 @@ export class CinemaStore {
     const target = instanceId ?? this.targetInstance()
     this.trailer = { key, title, instanceId: target }
     this.api.workspace.openMainTab(target === MAIN_INSTANCE ? {} : { instanceId: target })
+    this.bump()
+  }
+
+  setTabTitle(instanceId: string, title: string): void {
+    if (this.tabTitles.get(instanceId) === title) return
+    this.tabTitles.set(instanceId, title)
     this.bump()
   }
 
@@ -192,6 +215,37 @@ export class CinemaStore {
       this.localIndex = { library, matches, byTitle }
     }
     return this.localIndex.byTitle.get(`${media}:${id}`)
+  }
+
+  // ---- downloaded files ------------------------------------------------------
+
+  /** The realm folder files added to a film go to: `<library>/Movies/<Title (Year)>`, or null without a library folder. */
+  downloadFolder(card: Pick<TitleCard, 'title' | 'year'>): string | null {
+    const root = normalizeFolder(this.settings.libraryPath)
+    if (!root) return null
+    const name = card.title.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/^[\s.]+|[\s.]+$/g, '').replace(/\s+/g, ' ').slice(0, 120) || 'Film'
+    return `${root}/Movies/${name}${card.year ? ` (${card.year})` : ''}`
+  }
+
+  /** Files just copied into the library become this film's, with what the user said about each (1 Dec). */
+  addDownloads(card: TitleCard, added: ReadonlyArray<{ path: string; info: Omit<FileInfo, 'title'> }>): void {
+    if (!added.length) return
+    const year = card.year ? Number(card.year) : null
+    const key = movieKey(card.title, year, normalizeKey)
+    this.persistence.update((state) => {
+      let next = state
+      for (const { path, info } of added) next = withFileInfo(next, path, { ...info, title: { key, title: card.title, year } })
+      return { ...next, matches: { ...next.matches, [key]: { ...toSaved(card), manual: true } } }
+    }, { files: added.map((entry) => entry.path), matchKeys: [key] })
+  }
+
+  fileInfo(path: string): FileInfo | undefined {
+    return this.state.files[path]
+  }
+
+  /** Changes the language, subtitles or note of one file; which film it belongs to stays. */
+  setFileInfo(path: string, info: Omit<FileInfo, 'title'>): void {
+    this.persistence.update((state) => withFileInfo(state, path, { ...info, title: state.files[path]?.title }), { files: [path] })
   }
 
   identify(item: LocalItem, card: TitleCard | null): void {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildLibrary, episodeFile, normalizeFolder } from '../src/model/library'
+import { assignFiles, buildLibrary, episodeFile, normalizeFolder } from '../src/model/library'
+import { pairImported } from '../src/model/downloads'
 
 const root = '.archive/entertainment'
 const entry = (path: string, mtimeMs = 1) => ({ relPath: `${root}/${path}`, mtimeMs, size: 10 })
@@ -34,5 +35,27 @@ describe('library model', () => {
   it('normalizes the folder setting', () => {
     expect(normalizeFolder(' /.meadow//lounge/entertainment/ ')).toBe('.meadow/lounge/entertainment')
     expect(normalizeFolder(undefined)).toBe('')
+  })
+
+  it('moves files added with + into their film, whatever their names say', () => {
+    const library = buildLibrary([
+      entry('Movies/Sintel (2010)/Sintel.2010.mkv', 9),
+      entry('Movies/Sintel (2010)/Other.Release.2019.1080p.mkv', 12),
+      entry('Movies/Tears of Steel (2012)/Tears.mkv', 4)
+    ], root)
+    expect(library.items.map((item) => item.key)).toEqual(['movie:other release:2019', 'movie:sintel:2010', 'movie:tears of steel:2012'])
+    expect(assignFiles(library, {})).toBe(library)
+    const title = { key: 'movie:sintel:2010', title: 'Sintel', year: 2010 }
+    const assigned = assignFiles(library, { [`${root}/Movies/Sintel (2010)/Other.Release.2019.1080p.mkv`]: { title } })
+    expect(assigned.items.map((item) => item.key)).toEqual(['movie:sintel:2010', 'movie:tears of steel:2012'])
+    expect(assigned.byKey.get('movie:sintel:2010')?.files.map((file) => file.path.split('/').pop())).toEqual(['Other.Release.2019.1080p.mkv', 'Sintel.2010.mkv'])
+    expect(assigned.byKey.get('movie:sintel:2010')?.addedAt).toBe(12)
+    const fresh = assignFiles(library, { [`${root}/Movies/Tears of Steel (2012)/Tears.mkv`]: { title: { key: 'movie:new film:', title: 'New Film', year: null } } })
+    expect(fresh.byKey.get('movie:new film:')).toMatchObject({ kind: 'movie', title: 'New Film', year: null })
+    expect(fresh.byKey.has('movie:tears of steel:2012')).toBe(false)
+  })
+
+  it('pairs picked files with the paths the import created', () => {
+    expect(pairImported(['a.mkv', 'b.mkv', 'a.mkv', 'c (2).mp4'], ['L/a.mkv', 'L/a (1).mkv', 'L/c (2) (1).mp4'])).toEqual(['L/a.mkv', null, 'L/a (1).mkv', 'L/c (2) (1).mp4'])
   })
 })

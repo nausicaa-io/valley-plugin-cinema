@@ -27,6 +27,16 @@
       "id": "workspace.details",
       "kind": "extension",
       "version": "1.0.0"
+    },
+    {
+      "id": "workspace.surface",
+      "kind": "extension",
+      "version": "1.0.0"
+    },
+    {
+      "id": "workspace.bookmark",
+      "kind": "service",
+      "version": "1.0.0"
     }
   ],
   "settingsSchema": {

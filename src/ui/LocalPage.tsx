@@ -5,8 +5,9 @@ import { useImage } from '../data/images'
 import { toPage, type TitleCard } from '../model/tmdb'
 import { currentStore } from '../data/store'
 import { sameList, useAsync, useStoreValue } from './hooks'
-import { Button, Empty, Hero, fileLabel, playFile, routeOf } from './parts'
-import { Check, Folder, Play, Search, X } from './icons'
+import { Button, Empty, Hero, playFile, routeOf } from './parts'
+import { FileRow, playVersion } from './Downloads'
+import { Check, Play, Search, X } from './icons'
 
 function Candidate({ card, chosen, onPick }: { card: TitleCard; chosen: boolean; onPick: () => void }): ReactElement {
   const url = useImage({ tmdb: card.poster, size: 'w92' })
@@ -49,19 +50,13 @@ export function LocalPage({ itemKey, instanceId }: { itemKey: string; instanceId
         title={item.title}
         kind={item.kind}
         facts={<>{item.year && <span>{item.year}</span>}<span>{item.kind === 'tv' ? plural('local.episodes', item.files.length) : uiText('media.movie')}</span>{match === null && <span className="cn-pill">{uiText('local.unmatched')}</span>}</>}
-        actions={<Button primary icon={<Play />} onClick={(event) => playFile(item.files[0], event)}>{uiText('title.play')}</Button>}
+        actions={<Button primary icon={<Play />} onClick={(event) => (item.kind === 'movie' ? playVersion(item.files, event) : playFile(item.files[0], event))}>{uiText('title.play')}</Button>}
       />
       <div className="cn-body">
         <section className="cn-section">
           <h2 className="cn-section-title">{uiText('title.yourFiles')}</h2>
           <div className="cn-files">
-            {item.files.map((file) => (
-              <div key={file.path} className="cn-file">
-                <button type="button" className="cn-file-play" onClick={(event) => playFile(file, event)} aria-label={uiText('title.playEpisode', { name: fileLabel(file) })}><Play /></button>
-                <span className="cn-file-name" title={file.path}>{fileLabel(file)}</span>
-                <button type="button" className="cn-file-reveal" onClick={() => api.workspace.revealInFiles(file.path)} title={uiText('menu.revealInFiles')} aria-label={uiText('menu.revealInFiles')}><Folder /></button>
-              </div>
-            ))}
+            {item.files.map((file) => <FileRow key={file.path} file={file} />)}
           </div>
         </section>
         <section className="cn-section">

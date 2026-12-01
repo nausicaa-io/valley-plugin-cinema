@@ -9,7 +9,7 @@ export interface Persistence {
   getState(): CinemaState
   subscribe(listener: () => void): () => void
   /** `matchKeys` names the matches the change touched, so a merge keeps exactly those. */
-  update(change: (state: CinemaState) => CinemaState, touched: { list?: boolean; matchKeys?: readonly string[] }): void
+  update(change: (state: CinemaState) => CinemaState, touched: { list?: boolean; matchKeys?: readonly string[]; files?: readonly string[] }): void
   flush(): Promise<void>
   dispose(): Promise<void>
 }
@@ -25,6 +25,7 @@ export function createPersistence(api: Pick<ValleyPluginApi, 'data'>, delay = SA
   let baseline: FileBaseline | null = null
   let listDirty = false
   const matchesDirty = new Set<string>()
+  const filesDirty = new Set<string>()
   let timer: ReturnType<typeof setTimeout> | null = null
   let writing: Promise<void> | null = null
   let disposed = false
@@ -32,7 +33,7 @@ export function createPersistence(api: Pick<ValleyPluginApi, 'data'>, delay = SA
   const early: Array<() => void> = []
   const listeners = new Set<() => void>()
   const emit = (): void => { for (const listener of [...listeners]) listener() }
-  const dirty = (): boolean => listDirty || matchesDirty.size > 0
+  const dirty = (): boolean => listDirty || matchesDirty.size > 0 || filesDirty.size > 0
 
   const adopt = (raw: string | null, nextBaseline: FileBaseline | null): void => {
     let parsed: unknown = null
@@ -40,7 +41,7 @@ export function createPersistence(api: Pick<ValleyPluginApi, 'data'>, delay = SA
       try { parsed = JSON.parse(raw) } catch { parsed = null }
     }
     const remote = normalizeState(parsed)
-    state = dirty() ? mergeState(remote, state, listDirty, matchesDirty) : remote
+    state = dirty() ? mergeState(remote, state, listDirty, matchesDirty, filesDirty) : remote
     baseline = nextBaseline
     emit()
   }
@@ -49,12 +50,14 @@ export function createPersistence(api: Pick<ValleyPluginApi, 'data'>, delay = SA
     for (let attempt = 0; attempt < MAX_ATTEMPTS && dirty(); attempt++) {
       const savedList = listDirty
       const savedMatches = new Set(matchesDirty)
+      const savedFiles = new Set(filesDirty)
       const content = `${JSON.stringify(state, null, 2)}\n`
       const result = await api.data.files.writeTextGuarded(STATE_FILE, content, baseline)
       if (result.ok) {
         baseline = result.baseline
         if (savedList) listDirty = false
         for (const key of savedMatches) matchesDirty.delete(key)
+        for (const path of savedFiles) filesDirty.delete(path)
         return
       }
       const fresh = await api.data.files.readTextBaseline(STATE_FILE)
@@ -89,6 +92,7 @@ export function createPersistence(api: Pick<ValleyPluginApi, 'data'>, delay = SA
         state = change(state)
         if (touched.list) listDirty = true
         for (const key of touched.matchKeys ?? []) matchesDirty.add(key)
+        for (const path of touched.files ?? []) filesDirty.add(path)
         emit()
         schedule()
       }

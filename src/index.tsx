@@ -19,6 +19,7 @@ import { Settings } from './ui/Settings'
 import { registerProperties } from './ui/Properties'
 import { registerFooter } from './ui/footer'
 import { registerCinemaFence } from './ui/Fence'
+import { registerSurfaces } from './ui/surfaces'
 
 export function register(api: ValleyPluginApi): () => Promise<void> {
   initRuntime(api)
@@ -32,6 +33,7 @@ export function register(api: ValleyPluginApi): () => Promise<void> {
   const offProperties = registerProperties(api)
   const offFooter = registerFooter(api)
   const offFence = registerCinemaFence()
+  const offSurfaces = registerSurfaces(api, store)
   const offUnload = api.runtime.onBeforeUnload(() => store.persistence.flush())
   let disposal: Promise<void> | undefined
   return () => {
@@ -40,6 +42,7 @@ export function register(api: ValleyPluginApi): () => Promise<void> {
     offProperties()
     offFooter()
     offFence()
+    offSurfaces()
     offUnload()
     disposeStyles()
     disposal = disposeStore()

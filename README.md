@@ -5,7 +5,7 @@ Films and series for Valley: a catalogue from [TMDB](https://www.themoviedb.org)
 ## Use
 
 - **Left sidebar**: the Cinema name with the open-page button on top, then Home, Films, Series, My list and **Downloads** (the films and series of your library folder; both show their count) and the film and series genres. Downloads opens the library page: recently added, films, series and not identified titles. Enter in the search field searches the catalogue and your downloads.
-- **Page** (main tab): one header row with Home, the page title and search (⌘F). Home shows a banner and shelves (trending, popular, in cinemas, top rated, coming soon, on the air, your list and your library). A title page has the banner, facts, your files, seasons and episodes, cast and similar titles. ⌘-click or middle-click opens anything in a new tab; the host's back and forward arrows walk the tab's history.
+- **Page** (main tab): one header row with Home, the page title, **+** (add a downloaded film) and search (⌘F). The host's ⋯ menu copies a `valley://` link to the open page and bookmarks it. Home shows a banner and shelves (trending, popular, in cinemas, top rated, coming soon, on the air, your list and your library). A title page has the banner, facts, your files, seasons and episodes, cast and similar titles. ⌘-click or middle-click opens anything in a new tab; the host's back and forward arrows walk the tab's history.
 - **Right sidebar** (Properties, beside Info) has three tabs for Cinema tabs. **Details**: poster, rating and votes, release, runtime, seasons and episodes, age rating, status, genres, director or creators, writers, original title and language, spoken languages, countries, studios or networks, budget and box office, links (TMDB, IMDb, trailer, website), where to watch in your region (stream, rent, buy; data from JustWatch via TMDB), keywords and your files. On list pages it summarises the library instead. **Cast & crew**: the whole cast with roles, then the crew by department. **Reviews**: TMDB reviews with author, rating and date, folded with Read more, English ones when your language has none.
 - **People**: every cast and crew member (title page, episode page, Properties) and every director or creator opens a person page: portrait, birth and death with age, place of birth, biography (Read more), Known for, titles of theirs in your library, then their whole acting and crew filmography (All / Films / Series, newest first, with roles). Properties → Details shows the person's facts and links.
 - **Episodes**: a click on an episode opens its page: the still as banner, show, season and episode, air date, runtime, rating, overview, Play (when the library has it), the show, trailer, guest stars, crew, stills, previous and next, and the whole season with the current episode marked. The play button on an episode's still plays it straight away.
@@ -13,6 +13,7 @@ Films and series for Valley: a catalogue from [TMDB](https://www.themoviedb.org)
 - **Footer details** (pick them in Properties → Info): title, year, rating, runtime, age rating, genres, seasons, In library, Play and Trailer buttons, and library titles, films, series, episodes, not identified, library size, My list and the TMDB connection. Defaults: title, rating, In library, titles.
 - Each Cinema tab remembers its page, so restored tabs reopen where they were.
 - **Play** opens the local file in Valley's video viewer. Episodes the library holds are marked and play from the episode list.
+- **Add a downloaded film**: + beside search picks the film (the open film page's, or a TMDB search) and one or more video files (drop them or Choose files…), each with its audio language, subtitles and a note (4K, director's cut, …). The files are copied into `<library folder>/Movies/<Title (Year)>/`, not sorted into the realm's other folders; the originals stay where they were. Every copy belongs to that film whatever its name says. A film with several files asks which one Play should open; each file's language, subtitles and note show in Your files and can be changed there (the tag button).
 - **Identify**: Cinema looks each library title up on TMDB once. When it is wrong or missing, open the title (or Not identified), search and pick the right one; a picked match is never replaced automatically.
 
 ## Code block
@@ -57,7 +58,7 @@ Films: `Title (Year).ext`, `Title.Year.junk.ext` or a `Title (Year)` folder. Epi
 
 ## Data
 
-- `cinema.json` in the plugin data folder: `myList` (watchlist) and `matches` (library key → TMDB title, `null` when TMDB found nothing, `manual: true` when picked by hand).
+- `cinema.json` in the plugin data folder: `myList` (watchlist), `matches` (library key → TMDB title, `null` when TMDB found nothing, `manual: true` when picked by hand) and `files` (realm path → `language`, `subtitles`, `note` and, for files added with +, the film's library key, title and year).
 - Plugin cache: TMDB answers (6 h, title pages 24 h) and images (30 days). Clearing it loses nothing.
 
 ## Build

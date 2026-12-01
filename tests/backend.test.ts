@@ -38,7 +38,7 @@ function backend(options: { accepted?: string; files?: Record<string, string> } 
     open: async (input) => ({ handle: 'grant', path: '/realm', kind: 'directory', mode: input.mode }),
     close: async () => {},
     stat: async ({ path }) => (path in files ? { name: path, kind: 'file', size: files[path].length, mtimeMs: 1 } : null),
-    readBytes: async ({ path }) => ({ base64: b64(files[path]), nextOffset: files[path].length, done: true })
+    readBytes: (async ({ path }: { path: string }) => ({ base64: b64(files[path]), nextOffset: files[path].length, done: true })) as never
   }
   const mock = createMockPluginBackendApi({ manifest: { id: 'cinema' }, overrides: { credentials, network, cache: cacheApi, storage } as never })
   const dispose = register(mock.api)
@@ -124,7 +124,7 @@ describe('realm grant', () => {
         open: async (input) => ({ handle: 'grant', path: '/realm', kind: 'directory', mode: input.mode }),
         close: async (handle) => { closed.push(handle) },
         stat: async () => ({ name: 'p.jpg', kind: 'file', size: 3, mtimeMs: 1 }),
-        readBytes: async () => ({ base64: 'SU1H', nextOffset: 3, done: true })
+        readBytes: (async () => ({ base64: 'SU1H', nextOffset: 3, done: true })) as never
       }
       const mock = createMockPluginBackendApi({ manifest: { id: 'cinema' }, overrides: { storage } as never })
       register(mock.api)
