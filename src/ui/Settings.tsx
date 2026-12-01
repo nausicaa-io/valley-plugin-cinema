@@ -21,6 +21,10 @@ export function Settings(): ReactElement {
   const regionInput = React.useRef<HTMLInputElement>(null)
   const [busy, setBusy] = React.useState(false)
   const [message, setMessage] = React.useState<{ text: string; error: boolean } | null>(null)
+  const [replacing, setReplacing] = React.useState(false)
+  const keySaved = store.credential === 'ok'
+  const editingKey = !keySaved || replacing
+  React.useEffect(() => { if (replacing) keyInput.current?.focus() }, [replacing])
 
   const saveKey = async (): Promise<void> => {
     const value = keyInput.current?.value.trim() ?? ''
@@ -31,6 +35,7 @@ export function Settings(): ReactElement {
       const result = await api.backend.call<SaveResult>('tmdb.setCredential', { value })
       if (result.ok) {
         if (keyInput.current) keyInput.current.value = ''
+        setReplacing(false)
         setMessage({ text: uiText('settings.key.saved'), error: false })
         await store.refreshCredential()
       } else {
@@ -71,19 +76,36 @@ export function Settings(): ReactElement {
       <Section title={uiText('settings.section.tmdb')}>
         <Row title={uiText('settings.key.title')} description={<>{uiText('settings.key.description')} <span className={store.credential === 'ok' ? 'cn-settings-ok' : 'cn-settings-muted'}>{status}</span></>} />
         <div className="cn-settings-key">
-          <input
-            ref={keyInput}
-            className="cn-settings-input"
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={store.credential === 'ok' ? uiText('settings.key.replace') : uiText('settings.key.placeholder')}
-            aria-label={uiText('settings.key.title')}
-            onKeyDown={(event) => { if (event.key === 'Enter') void saveKey() }}
-            disabled={busy}
-          />
-          <button type="button" className="cn-settings-button primary" onClick={() => void saveKey()} disabled={busy}>{uiText('settings.key.save')}</button>
-          {store.credential === 'ok' && <button type="button" className="cn-settings-button" onClick={() => void removeKey()} disabled={busy}>{uiText('settings.key.remove')}</button>}
+          {editingKey ? (
+            <>
+              <input
+                ref={keyInput}
+                className="cn-settings-input"
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={keySaved ? uiText('settings.key.replace') : uiText('settings.key.placeholder')}
+                aria-label={uiText('settings.key.title')}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void saveKey()
+                  if (event.key === 'Escape' && keySaved) setReplacing(false)
+                }}
+                disabled={busy}
+              />
+              <button type="button" className="cn-settings-button primary" onClick={() => void saveKey()} disabled={busy}>{uiText('settings.key.save')}</button>
+              {keySaved && <button type="button" className="cn-settings-button" onClick={() => setReplacing(false)} disabled={busy}>{uiText('settings.key.cancel')}</button>}
+            </>
+          ) : (
+            <>
+              <div className="cn-settings-key-saved" aria-label={uiText('settings.key.title')}>
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                <span>{uiText('settings.key.savedState')}</span>
+                <span className="cn-settings-key-dots" aria-hidden="true">••••••••••••</span>
+              </div>
+              <button type="button" className="cn-settings-button" onClick={() => { setMessage(null); setReplacing(true) }} disabled={busy}>{uiText('settings.key.change')}</button>
+              <button type="button" className="cn-settings-button" onClick={() => void removeKey()} disabled={busy}>{uiText('settings.key.remove')}</button>
+            </>
+          )}
         </div>
         {message && <p className={message.error ? 'settings-path-error cn-settings-message' : 'cn-settings-message'} role={message.error ? 'alert' : 'status'}>{message.text}</p>}
         <Row title={uiText('settings.region.title')} description={uiText('settings.region.description')}>

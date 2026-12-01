@@ -272,6 +272,9 @@ export const CSS = `
   background:var(--input-bg, transparent); color:var(--text-color); font:inherit; font-size:var(--small-font-size); outline:none; }
 .cn-settings-input:focus { border-color:var(--accent-color); }
 .cn-settings-key .cn-settings-input { flex:1; }
+.cn-settings-key-saved { display:flex; flex:1; min-width:0; height:28px; box-sizing:border-box; align-items:center; gap:7px; padding:0 8px; border:1px solid var(--border-subtle, var(--border-medium)); border-radius:var(--radius-sm); color:var(--text-color); font-size:var(--small-font-size); }
+.cn-settings-key-saved svg { flex:none; width:14px; height:14px; color:var(--tint-green-text); }
+.cn-settings-key-dots { overflow:hidden; color:var(--text-tertiary); letter-spacing:1px; white-space:nowrap; }
 .cn-settings-region { width:56px; text-align:center; text-transform:uppercase; }
 .cn-settings-folder { width:260px; }
 .cn-settings-button { flex:none; height:28px; padding:0 12px; border:1px solid var(--border-medium); border-radius:var(--radius-sm); background:transparent; color:var(--text-color); font:inherit; font-size:var(--small-font-size); cursor:pointer; }
