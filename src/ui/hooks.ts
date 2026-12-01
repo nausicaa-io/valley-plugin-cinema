@@ -4,13 +4,6 @@ import { currentStore, type CinemaStore } from '../data/store'
 import type { TmdbQuery } from '../data/tmdbClient'
 import { toPage, type Media, type Page, type TitleCard } from '../model/tmdb'
 
-/** The shared store, re-rendering the caller whenever it changes. Prefer `useStoreValue` for what a view reads. */
-export function useStore(): CinemaStore {
-  const store = currentStore()
-  React.useSyncExternalStore(store.subscribeStable, store.getVersion)
-  return store
-}
-
 /**
  * One value read from the store (30 Nov): the caller re-renders only when that
  * value changes (by `Object.is`, or `equal`), not on every change elsewhere.

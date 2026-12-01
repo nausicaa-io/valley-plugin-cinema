@@ -10,7 +10,7 @@ import { derived, isNewTab, lazyMemo, sameList, useStoreValue, useTmdbValue } fr
 import { formatDate } from './format'
 import { FileRow, playVersion } from './Downloads'
 import { Attribution, Button, Empty, Hero, HeroSkeleton, ListButton, LoadingCards, PersonArt, PosterCard, Rating, Shelf, SkeletonLine, fileLabel, playFile } from './parts'
-import { Check, Film, Folder, Play, Question } from './icons'
+import { Check, Film, Play, Question } from './icons'
 
 /** A title page's shape while its details load: banner, facts and the cast row. */
 export function TitleSkeleton(): ReactElement {

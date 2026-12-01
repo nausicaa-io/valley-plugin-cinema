@@ -8,7 +8,7 @@ import type { LocalItem } from '../model/library'
 import { currentStore, type CinemaStore } from '../data/store'
 import { isNewTab, lazyMemo, sameList, useAsync, usePagedTmdb, useStoreValue, useTmdbPage, type PageSource } from './hooks'
 import { Attribution, Button, Empty, Grid, Hero, HeroSkeleton, ListButton, LoadingCards, SkeletonLine, LocalCard, PosterCard, Rating, Shelf, playFile, routeOf } from './parts'
-import { BROWSE_SHELVES, HOME_SHELVES, discoverSource, genreSource, shelfById, type ShelfDefinition } from './shelves'
+import { BROWSE_SHELVES, HOME_SHELVES, discoverSource, genreSource, shelfById } from './shelves'
 import { TitlePage } from './TitlePage'
 import { LocalPage } from './LocalPage'
 import { PersonPage } from './PersonPage'
@@ -122,7 +122,7 @@ function PageHeader({ title, icon, onHome, onAdd, query, onQuery, placeholder }:
 }
 
 /** A shelf of one TMDB list; links to the whole list. */
-function TmdbShelf({ definition, source, title, onMore }: { definition?: ShelfDefinition; source: PageSource; title: string; onMore?: (event: ReactMouseEvent) => void }): ReactElement | null {
+function TmdbShelf({ source, title, onMore }: { source: PageSource; title: string; onMore?: (event: ReactMouseEvent) => void }): ReactElement | null {
   const page = useTmdbPage(source)
   if (page.status === 'error') return null
   if (page.status === 'ready' && !page.value.results.length) return null
@@ -214,7 +214,7 @@ function CatalogueHome(): ReactElement {
           </Shelf>
         )}
         {HOME_SHELVES.map((shelf) => (
-          <TmdbShelf key={shelf.id} definition={shelf} source={shelf.source(region)} title={uiText(shelf.label)} onMore={(event) => store.go({ page: 'shelf', shelf: shelf.id }, { newTab: isNewTab(event) })} />
+          <TmdbShelf key={shelf.id} source={shelf.source(region)} title={uiText(shelf.label)} onMore={(event) => store.go({ page: 'shelf', shelf: shelf.id }, { newTab: isNewTab(event) })} />
         ))}
         <Attribution />
       </div>
@@ -245,7 +245,7 @@ function BrowsePage({ media }: { media: Media }): ReactElement {
           </div>
         )}
         {shelves.map((shelf) => (
-          <TmdbShelf key={shelf.id} definition={shelf} source={shelf.source(region)} title={uiText(shelf.label)} onMore={(event) => store.go({ page: 'shelf', shelf: shelf.id }, { newTab: isNewTab(event) })} />
+          <TmdbShelf key={shelf.id} source={shelf.source(region)} title={uiText(shelf.label)} onMore={(event) => store.go({ page: 'shelf', shelf: shelf.id }, { newTab: isNewTab(event) })} />
         ))}
         {genres.status === 'ready' && genres.value.slice(0, 10).map((genre) => (
           <TmdbShelf key={genre.id} source={genreSource(media, genre.id, region)} title={genre.name} onMore={(event) => store.go({ page: 'genre', media, genres: [genre] }, { newTab: isNewTab(event) })} />
