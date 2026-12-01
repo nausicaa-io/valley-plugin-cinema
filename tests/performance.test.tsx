@@ -14,7 +14,7 @@ import { register } from '../src/backend/index'
 import { footerSnapshot, registerFooter } from '../src/ui/footer'
 import { Page } from '../src/ui/Page'
 import { Panel } from '../src/ui/Panel'
-import { PosterCard } from '../src/ui/parts'
+import { GRID_WINDOW, Grid, IDLE_STEP, PosterCard, SHELF_WINDOW, Shelf } from '../src/ui/parts'
 import { WORKSPACE_DETAILS_V1, type WorkspaceDetailsProvider } from '@valley/plugin-sdk'
 
 const b64 = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString('base64')
@@ -386,6 +386,107 @@ describe('library', () => {
     const more = [...entries, { relPath: `${ROOT}/Movies/Tears.of.Steel.2012.720p.mp4`, mtimeMs: 9, size: 5 }]
     expect(build(more, ROOT)).toEqual(buildLibrary(more, ROOT))
     expect(build(entries, ROOT)).toEqual(buildLibrary(entries, ROOT))
+  })
+})
+
+describe('library matches', () => {
+  it('saves automatic matches in batches, keeping a title identified by hand meanwhile', async () => {
+    const films = Array.from({ length: 300 }, (_, index) => ({ relPath: `${ROOT}/Movies/Film ${index} (2010)/Film ${index} (2010).mkv`, kind: 'file', mtimeMs: index, size: 1 }))
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const mock = createMockValleyApi({
+      manifest: { id: 'cinema', indexState: 'scoped' },
+      indexEntries: films as never,
+      settings: { libraryPath: ROOT },
+      overrides: { backend: { call: vi.fn(async (method: string, payload: { query: Record<string, unknown> }) => {
+        if (method === 'tmdb.state') return { state: 'ok' }
+        await gate
+        const id = Number(String(payload.query.query).slice(5)) + 1
+        return atob(b64({ page: 1, total_pages: 1, results: [card(id)] }))
+      }) } } as never
+    })
+    initRuntime(mock.api)
+    initLocalization(mock.api)
+    const store = getStore(mock.api)
+    let changes = 0
+    store.persistence.subscribe(() => { changes++ })
+    await waitFor(() => expect(store.library.items).toHaveLength(300))
+    await settle()
+    const first = store.library.byKey.get('movie:film 0:2010')!
+    store.identify(first, { ...card(9999), media: 'movie', year: '2010', poster: null, backdrop: null, overview: '', rating: 0, title: 'Picked' } as never)
+    changes = 0
+    release()
+    await waitFor(() => expect(Object.keys(store.state.matches)).toHaveLength(300), { timeout: 3000 })
+    expect(changes).toBeLessThan(30)
+    expect(store.state.matches['movie:film 0:2010']).toMatchObject({ id: 9999, manual: true })
+    expect(store.state.matches['movie:film 7:2010']).toMatchObject({ id: 8 })
+  })
+})
+
+describe('long lists', () => {
+  const box = (element: Element, size: Partial<DOMRect>) => vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({ top: 0, left: 0, width: 0, height: 0, ...size } as DOMRect)
+  const cardsOf = (count: number) => Array.from({ length: count }, (_, index) => <button key={index} type="button" className="cn-card">{`Card ${index}`}</button>)
+
+  it('draws a long shelf as far as it is scrolled, keeping its full width in one spacer', async () => {
+    setup()
+    const view = render(<Shelf title="Films">{cardsOf(300)}</Shelf>)
+    const track = view.container.querySelector('.cn-shelf-track') as HTMLElement
+    expect(track.querySelectorAll('.cn-card')).toHaveLength(SHELF_WINDOW)
+    expect((track.querySelector('.cn-shelf-rest') as HTMLElement).style.width).toBe(`${(300 - SHELF_WINDOW) * 154 - 12}px`)
+    box(track.firstElementChild!, { width: 142 })
+    Object.defineProperty(track, 'clientWidth', { configurable: true, value: 1000 })
+    track.scrollLeft = 154 * 60
+    fireEvent.scroll(track)
+    const drawn = Math.ceil((154 * 60 + 2000) / 154) + 1
+    expect(track.querySelectorAll('.cn-card')).toHaveLength(drawn)
+    expect((track.querySelector('.cn-shelf-rest') as HTMLElement).style.width).toBe(`${(300 - drawn) * 154 - 12}px`)
+    view.rerender(<Shelf title="Films">{cardsOf(20)}</Shelf>)
+    expect(track.querySelectorAll('.cn-card')).toHaveLength(20)
+    expect(track.querySelector('.cn-shelf-rest')).toBeNull()
+  })
+
+  it('draws the rest of a long shelf while the frame is idle, until every card is drawn', async () => {
+    setup()
+    const idle: Array<() => void> = []
+    Object.assign(window, { requestIdleCallback: (callback: () => void) => idle.push(callback), cancelIdleCallback: () => {} })
+    try {
+      const view = render(<Shelf title="Films">{cardsOf(100)}</Shelf>)
+      const count = () => view.container.querySelectorAll('.cn-card').length
+      expect(count()).toBe(SHELF_WINDOW)
+      act(() => { idle.shift()!() })
+      expect(count()).toBe(SHELF_WINDOW + IDLE_STEP)
+      while (idle.length) act(() => { idle.shift()!() })
+      expect(count()).toBe(100)
+      expect(view.container.querySelector('.cn-shelf-rest')).toBeNull()
+    } finally {
+      Reflect.deleteProperty(window, 'requestIdleCallback')
+      Reflect.deleteProperty(window, 'cancelIdleCallback')
+    }
+  })
+
+  it('draws a long grid row by row as the page scrolls, keeping its full height in one spacer', async () => {
+    setup()
+    const style = window.getComputedStyle
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element) => (element instanceof HTMLElement && element.classList.contains('cn-grid') ? { gridTemplateColumns: '150px 150px 150px 150px', rowGap: '18px' } as CSSStyleDeclaration : style(element)))
+    const rect = Element.prototype.getBoundingClientRect
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) { return this.classList.contains('cn-card') ? { top: 0, left: 0, width: 150, height: 250 } as DOMRect : rect.call(this) })
+    const view = render(<div className="cn-scroll"><Grid>{cardsOf(500)}</Grid></div>)
+    const scroller = view.container.querySelector('.cn-scroll') as HTMLElement
+    const grid = view.container.querySelector('.cn-grid') as HTMLElement
+    expect(grid.querySelectorAll('.cn-card')).toHaveLength(GRID_WINDOW)
+    expect((grid.querySelector('.cn-grid-rest') as HTMLElement).style.height).toBe(`${(125 - GRID_WINDOW / 4) * 268 - 18}px`)
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 800 })
+    box(grid, { top: -268 * 40 })
+    fireEvent.scroll(scroller)
+    const rows = Math.ceil((1600 + 268 * 40) / 268) + 1
+    expect(grid.querySelectorAll('.cn-card')).toHaveLength(rows * 4)
+    expect((grid.querySelector('.cn-grid-rest') as HTMLElement).style.height).toBe(`${(125 - rows) * 268 - 18}px`)
+    view.rerender(<div className="cn-scroll"><Grid>{cardsOf(rows * 4 + 2)}</Grid></div>)
+    box(grid, { top: -268 * 200 })
+    fireEvent.scroll(scroller)
+    expect(grid.querySelectorAll('.cn-card')).toHaveLength(rows * 4 + 2)
+    expect(grid.querySelector('.cn-grid-rest')).toBeNull()
+    vi.restoreAllMocks()
   })
 })
 

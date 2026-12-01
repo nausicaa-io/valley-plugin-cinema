@@ -50,6 +50,10 @@ function inside(root: string, path: string): string | null {
 const folderOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '')
 
 const titleOrder = new Intl.Collator(undefined, { sensitivity: 'base' })
+/** `localeCompare` without arguments, as one collator instead of one per comparison. */
+const pathOrder = new Intl.Collator()
+const fileOrder = (a: LocalFile, b: LocalFile): number => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0) || pathOrder.compare(a.path, b.path)
+const itemOrder = (a: LocalItem, b: LocalItem): number => titleOrder.compare(a.title, b.title) || (a.year ?? 0) - (b.year ?? 0)
 
 /** What one path inside the library is, worked out once from its name. */
 type Reading =
@@ -130,14 +134,14 @@ function build(entries: readonly LibraryEntry[], rootSetting: string, readPath: 
     }
   }
   for (const item of items.values()) {
-    if (item.files.length > 1) item.files.sort((a, b) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0) || a.path.localeCompare(b.path))
+    if (item.files.length > 1) item.files.sort(fileOrder)
     // The poster of the file's own folder, else of a parent folder up to the library root ("Show/poster.jpg" for "Show/Season 1/…").
     for (let folder = folderOf(item.files[0].path); folder && folder !== root && (!root || folder.startsWith(`${root}/`)); folder = folderOf(folder)) {
       const found = posters.get(folder)
       if (found) { item.poster = found; break }
     }
   }
-  const sorted = [...items.values()].sort((a, b) => titleOrder.compare(a.title, b.title) || (a.year ?? 0) - (b.year ?? 0))
+  const sorted = [...items.values()].sort(itemOrder)
   return { items: sorted, byKey: new Map(sorted.map((item) => [item.key, item])), videoCount }
 }
 
@@ -145,8 +149,6 @@ function build(entries: readonly LibraryEntry[], rootSetting: string, readPath: 
 export function episodeFile(item: LocalItem | undefined, season: number, episode: number): LocalFile | undefined {
   return item?.files.find((file) => file.season === season && file.episode === episode)
 }
-
-const fileOrder = (a: LocalFile, b: LocalFile): number => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0) || a.path.localeCompare(b.path)
 
 /**
  * Files added to a film with + (1 Dec) join that film's item, whatever their
@@ -178,6 +180,6 @@ export function assignFiles(library: Library, assigned: Readonly<Record<string, 
     }
   }
   for (const item of items.values()) if (item.files.length > 1) item.files.sort(fileOrder)
-  const sorted = [...items.values()].sort((a, b) => titleOrder.compare(a.title, b.title) || (a.year ?? 0) - (b.year ?? 0))
+  const sorted = [...items.values()].sort(itemOrder)
   return { items: sorted, byKey: new Map(sorted.map((item) => [item.key, item])), videoCount: library.videoCount }
 }

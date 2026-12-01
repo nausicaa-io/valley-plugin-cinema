@@ -39,7 +39,6 @@ export const CSS = `
   font:inherit; font-size:var(--small-font-size); white-space:nowrap; cursor:pointer; }
 .cn-genre-chip:hover { background:var(--hover-bg); color:var(--title-color); }
 .cn-genre-chip.selected, .cn-genre-chip.selected:hover { border-color:transparent; background:var(--accent-tint-bg); color:var(--title-color); }
-.cn-nav-empty { padding:6px 8px; color:var(--text-tertiary); font-size:var(--smaller-font-size); }
 .cn-nav-note { margin:8px 2px 0; padding:8px; border:1px solid var(--border-light); border-radius:var(--radius-sm); background:transparent; color:var(--text-secondary);
   font:inherit; font-size:var(--smaller-font-size); line-height:1.4; text-align:left; cursor:pointer; }
 .cn-nav-note:hover { background:var(--hover-bg); color:var(--title-color); }
@@ -114,6 +113,7 @@ export const CSS = `
 .cn-shelf-track { display:flex; gap:12px; overflow-x:auto; overflow-y:hidden; padding:2px 28px 6px; scroll-snap-type:x proximity; scroll-padding:0 28px; scrollbar-width:none; }
 .cn-shelf-track::-webkit-scrollbar { display:none; }
 .cn-shelf-track > * { scroll-snap-align:start; }
+.cn-shelf-rest { flex:none; scroll-snap-align:none; }
 .cn-shelf-arrow { position:absolute; top:0; bottom:44px; z-index:2; display:grid; place-items:center; width:28px; padding:0; border:none;
   background:color-mix(in srgb, var(--surface-color-alt) 78%, transparent); color:var(--title-color); cursor:pointer; opacity:0; transition:opacity .15s; }
 .cn-shelf-arrow svg { width:20px; height:20px; }
@@ -159,6 +159,7 @@ export const CSS = `
 .cn-placeholder span { display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; color:var(--text-secondary); }
 
 .cn-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(142px, 1fr)); gap:18px 12px; }
+.cn-grid-rest { grid-column:1 / -1; }
 .cn-grid .cn-card { width:auto; }
 .cn-more { display:flex; justify-content:center; }
 .cn-muted { margin:0; color:var(--text-tertiary); font-size:var(--small-font-size); }
@@ -286,7 +287,6 @@ export const CSS = `
 .cn-name-link { padding:0; border:none; background:none; color:inherit; font:inherit; cursor:pointer; }
 .cn-name-link:hover { color:var(--title-color); text-decoration:underline; }
 .cn-count { color:var(--text-tertiary); font-weight:400; font-variant-numeric:tabular-nums; }
-.cn-segment { flex:none; }
 .cn-person-header-body { display:flex; gap:28px; align-items:flex-start; padding:28px 28px 8px; }
 .cn-person-portrait { display:grid; place-items:center; flex:none; width:clamp(130px, 17cqi, 200px); aspect-ratio:2 / 3; overflow:hidden; border-radius:8px; background:var(--container-color-light); color:var(--text-tertiary); font-size:48px; font-weight:600; box-shadow:0 0 0 1px color-mix(in srgb, var(--border-light) 60%, transparent); }
 .cn-person-portrait img { width:100%; height:100%; object-fit:cover; }

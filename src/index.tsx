@@ -34,7 +34,7 @@ export function register(api: ValleyPluginApi): () => Promise<void> {
   const offFooter = registerFooter(api)
   const offFence = registerCinemaFence()
   const offSurfaces = registerSurfaces(api, store)
-  const offUnload = api.runtime.onBeforeUnload(() => store.persistence.flush())
+  const offUnload = api.runtime.onBeforeUnload(() => store.flush())
   let disposal: Promise<void> | undefined
   return () => {
     if (disposal) return disposal

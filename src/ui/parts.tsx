@@ -179,15 +179,50 @@ export const LocalCard = lazyMemo(function LocalCard({ item }: { item: LocalItem
   )
 })
 
+/** Cards drawn in each idle moment after a long list's first frame, until all are drawn. */
+export const IDLE_STEP = 12
+
+/**
+ * How many cards of a long list are drawn (1 Dec): `first` at once, more as
+ * soon as scrolling reaches them, and the rest while the frame is idle, so
+ * the page opens fast and scrolls as smoothly as with every card drawn.
+ */
+function useDrawn(total: number, first: number, view: () => Window | null | undefined): [number, (reach: number) => void] {
+  const [drawn, setDrawn] = React.useState(first)
+  const grow = React.useCallback((reach: number) => setDrawn((current) => Math.max(current, reach)), [])
+  React.useEffect(() => {
+    const win = view()
+    if (drawn >= total || !win?.requestIdleCallback) return
+    const id = win.requestIdleCallback(() => grow(drawn + IDLE_STEP))
+    return () => win.cancelIdleCallback(id)
+  }, [drawn, total, grow])
+  return [drawn, grow]
+}
+
+/** Cards a long shelf draws before its track is scrolled; the rest waits behind one spacer of their width (1 Dec). */
+export const SHELF_WINDOW = 40
+const CARD_WIDTH = 142
+const CARD_GAP = 12
+
 /** A titled, horizontally scrolling row of cards with arrow buttons for pointer users. */
 export function Shelf({ title, onMore, children, empty }: { title: string; onMore?: (event: ReactMouseEvent) => void; children: ReactNode; empty?: boolean }): ReactElement | null {
   const track = React.useRef<HTMLDivElement>(null)
   const [edges, setEdges] = React.useState({ start: true, end: false })
+  const count = React.Children.count(children)
+  const [shown, grow] = useDrawn(count, SHELF_WINDOW, () => track.current?.ownerDocument.defaultView)
+  const size = React.useRef({ card: CARD_WIDTH, gap: CARD_GAP, measured: false })
   const measure = React.useCallback(() => {
     const element = track.current
     if (!element) return
     setEdges({ start: element.scrollLeft <= 2, end: element.scrollLeft + element.clientWidth >= element.scrollWidth - 2 })
-  }, [])
+    if (!size.current.measured) {
+      const card = element.firstElementChild?.getBoundingClientRect().width ?? 0
+      const gap = parseFloat(element.ownerDocument.defaultView?.getComputedStyle(element).columnGap ?? '')
+      if (card > 0) size.current = { card, gap: Number.isFinite(gap) ? gap : CARD_GAP, measured: true }
+    }
+    // Cards stay drawn once reached, and one track width ahead of the visible ones.
+    grow(Math.ceil((element.scrollLeft + element.clientWidth * 2) / (size.current.card + size.current.gap)) + 1)
+  }, [grow])
   React.useEffect(() => {
     measure()
     const element = track.current
@@ -203,6 +238,9 @@ export function Shelf({ title, onMore, children, empty }: { title: string; onMor
     const element = track.current
     if (element) element.scrollBy({ left: direction * Math.max(200, element.clientWidth * 0.85), behavior: 'smooth' })
   }
+  const cards = React.Children.toArray(children)
+  const rest = cards.length - shown
+  const { card, gap } = size.current
   return (
     <section className="cn-shelf">
       <div className="cn-shelf-head">
@@ -210,16 +248,63 @@ export function Shelf({ title, onMore, children, empty }: { title: string; onMor
       </div>
       <div className="cn-shelf-frame">
         {!edges.start && <button type="button" className="cn-shelf-arrow start" aria-label={uiText('shelf.previous')} onClick={() => scroll(-1)}><ChevronLeft /></button>}
-        <div className="cn-shelf-track" ref={track} onScroll={measure}>{children}</div>
+        <div className="cn-shelf-track" ref={track} onScroll={measure}>
+          {rest > 0 ? cards.slice(0, shown) : cards}
+          {rest > 0 && <span className="cn-shelf-rest" aria-hidden="true" style={{ width: rest * (card + gap) - gap }} />}
+        </div>
         {!edges.end && <button type="button" className="cn-shelf-arrow end" aria-label={uiText('shelf.next')} onClick={() => scroll(1)}><ChevronRight /></button>}
       </div>
     </section>
   )
 }
 
+/** Cards a long grid draws before the page is scrolled; the rows below wait behind one spacer of their height (1 Dec). */
+export const GRID_WINDOW = 60
+
 /** Cards in a wrapping grid, for a whole list or search results. */
 export function Grid({ children }: { children: ReactNode }): ReactElement {
-  return <div className="cn-grid">{children}</div>
+  const grid = React.useRef<HTMLDivElement>(null)
+  const cards = React.Children.toArray(children)
+  const [shown, grow] = useDrawn(cards.length, GRID_WINDOW, () => grid.current?.ownerDocument.defaultView)
+  const [layout, setLayout] = React.useState({ columns: 0, row: 0, gap: 0 })
+  const long = cards.length > GRID_WINDOW
+  const measure = React.useCallback(() => {
+    const element = grid.current
+    const scroller = element?.closest('.cn-scroll')
+    const view = element?.ownerDocument.defaultView
+    if (!element || !scroller || !view) return
+    const style = view.getComputedStyle(element)
+    const columns = style.gridTemplateColumns.split(' ').filter(Boolean).length
+    const row = element.firstElementChild?.getBoundingClientRect().height ?? 0
+    const gap = parseFloat(style.rowGap) || 0
+    if (!columns || !row) return
+    setLayout((current) => (current.columns === columns && current.row === row && current.gap === gap ? current : { columns, row, gap }))
+    // Rows stay drawn once reached, and one page height below the visible ones.
+    const top = element.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+    const rows = Math.ceil((scroller.clientHeight * 2 - top) / (row + gap)) + 1
+    grow(rows * columns)
+  }, [grow])
+  React.useLayoutEffect(() => {
+    if (!long) return
+    measure()
+    const scroller = grid.current?.closest('.cn-scroll')
+    const view = grid.current?.ownerDocument.defaultView
+    if (!scroller || !view) return
+    scroller.addEventListener('scroll', measure, { passive: true })
+    const observer = view.ResizeObserver ? new view.ResizeObserver(measure) : null
+    observer?.observe(scroller)
+    return () => { scroller.removeEventListener('scroll', measure); observer?.disconnect() }
+  }, [measure, long, children])
+  if (!long) return <div className="cn-grid" ref={grid}>{cards}</div>
+  const columns = layout.columns || 1
+  const drawn = Math.min(cards.length, Math.ceil(shown / columns) * columns)
+  const rest = Math.ceil(cards.length / columns) - Math.ceil(drawn / columns)
+  return (
+    <div className="cn-grid" ref={grid}>
+      {cards.slice(0, drawn)}
+      {rest > 0 && layout.row > 0 && <span className="cn-grid-rest" aria-hidden="true" style={{ height: rest * (layout.row + layout.gap) - layout.gap }} />}
+    </div>
+  )
 }
 
 /** Skeleton cards while a shelf loads, so the page keeps its height. */

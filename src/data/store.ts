@@ -12,6 +12,8 @@ export type CredentialState = 'checking' | 'absent' | 'ok' | 'unreadable'
 export type IndexStatus = 'loading' | 'ready' | 'error'
 
 const MATCH_PARALLEL = 3
+/** Automatic matches found within this pause are saved together (1 Dec): one write per answer copied every match, quadratic in the library size. */
+const MATCH_BATCH_MS = 50
 const ROUTES_SAVE_DELAY_MS = 600
 
 /**
@@ -39,6 +41,8 @@ export class CinemaStore {
   private matching = new Set<string>()
   private matchQueue: LocalItem[] = []
   private matchActive = 0
+  private matchResults = new Map<string, Match | null>()
+  private matchTimer: ReturnType<typeof setTimeout> | null = null
   private disposed = false
   private routesTimer: ReturnType<typeof setTimeout> | null = null
   /** Own match writes need no new library scan (30 Nov): with thousands of titles that scan ran once per answer. */
@@ -269,7 +273,7 @@ export class CinemaStore {
       this.matchActive++
       void this.findMatch(item).finally(() => {
         this.matchActive--
-        this.matching.delete(item.key)
+        if (!this.matchResults.has(item.key)) this.matching.delete(item.key)
         this.pump()
       })
     }
@@ -284,13 +288,33 @@ export class CinemaStore {
       if (!page.results.length && item.year !== null) page = toPage(await this.tmdb.get(`search/${item.kind}`, { query: item.title, include_adult: this.settings.includeAdult }), item.kind)
       if (this.disposed || item.key in this.state.matches) return
       const best = bestMatch(page.results, item.title, item.year)
-      this.ownWrite = true
-      try {
-        this.persistence.update((state) => (item.key in state.matches ? state : { ...state, matches: { ...state.matches, [item.key]: best ? toSaved(best) : null } }), { matchKeys: [item.key] })
-      } finally { this.ownWrite = false }
+      this.matchResults.set(item.key, best ? toSaved(best) : null)
+      this.matchTimer ??= setTimeout(() => this.saveMatches(), MATCH_BATCH_MS)
     } catch {
       // A failed search (offline, rate limit) is tried again on the next library or credential change.
     }
+  }
+
+  /** Saves the automatic matches found so far; a match already there (one picked by hand meanwhile) stays. */
+  private saveMatches(): void {
+    if (this.matchTimer) { clearTimeout(this.matchTimer); this.matchTimer = null }
+    if (!this.matchResults.size) return
+    const results = [...this.matchResults]
+    this.matchResults.clear()
+    for (const [key] of results) this.matching.delete(key)
+    this.ownWrite = true
+    try {
+      this.persistence.update((state) => {
+        const fresh = results.filter(([key]) => !(key in state.matches))
+        return fresh.length ? { ...state, matches: { ...state.matches, ...Object.fromEntries(fresh) } } : state
+      }, { matchKeys: results.map(([key]) => key) })
+    } finally { this.ownWrite = false }
+  }
+
+  /** Writes everything not yet saved, for the window closing. */
+  flush(): Promise<void> {
+    this.saveMatches()
+    return this.persistence.flush()
   }
 
   // ---- navigation ----------------------------------------------------------
@@ -315,6 +339,7 @@ export class CinemaStore {
   }
 
   async dispose(): Promise<void> {
+    this.saveMatches()
     if (this.routesTimer) { clearTimeout(this.routesTimer); this.routesTimer = null; this.saveRoutes() }
     this.disposed = true
     for (const off of this.offs.splice(0)) off()
