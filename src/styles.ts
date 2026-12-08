@@ -235,7 +235,8 @@ export const CSS = `
 .cn-candidate-art { display:grid; place-items:center; color:var(--text-tertiary); }
 .cn-candidate-art > svg { width:16px; height:16px; }
 .cn-add-search { width:100%; }
-.cn-attach-film { display:flex; flex-direction:column; gap:8px; height:192px; }
+.cn-attach-film { display:flex; flex-direction:column; gap:8px; }
+.cn-attach-film.searching { height:192px; }
 .cn-add-results { display:flex; flex-direction:column; gap:6px; flex:1; min-height:0; overflow-y:auto; margin:0 -6px; padding:0 6px; }
 .cn-add-results .cn-field-label { padding:0 6px; }
 .cn-add-empty { margin:auto 0; padding:0 6px; font-size:var(--small-font-size); text-align:center; }

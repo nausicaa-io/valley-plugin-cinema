@@ -306,7 +306,7 @@ export function AttachFilesDialog({ instanceId, onClose }: { instanceId: string;
     <api.ui.Modal title={uiText('downloads.title')} size="medium" onClose={onClose} footer={footer} bodyClassName="cn-modal-body">
       <section className="cn-modal-section">
         <h3 className="cn-modal-heading">{uiText('downloads.film')}</h3>
-        <div className="cn-attach-film">
+        <div className={`cn-attach-film${film ? '' : ' searching'}`}>
         {film ? <FilmChoice card={film} onChange={() => { setFilm(null); setDraft(''); setQuery('') }} /> : credential !== 'ok' ? (
           <div className="cn-modal-note">
             <p className="cn-muted">{uiText('downloads.needsKey')}</p>
