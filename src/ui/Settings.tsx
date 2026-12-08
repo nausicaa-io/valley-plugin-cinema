@@ -2,8 +2,9 @@ import type { ReactElement } from 'react'
 import { React, api } from '../runtime'
 import { uiText } from '../localization'
 import { normalizeFolder } from '../model/library'
-import { normalizeRegion } from '../model/settings'
-import { useStoreData } from './hooks'
+import { REGIONS } from '../model/settings'
+import { regionName } from './format'
+import { useLanguage, useStoreData } from './hooks'
 
 type SaveResult = { ok: true } | { ok: false; reason: 'invalid' | 'rejected' | 'network' }
 
@@ -13,12 +14,11 @@ type SaveResult = { ok: true } | { ok: false; reason: 'invalid' | 'rejected' | '
  * adult titles, then the library folder.
  */
 export function Settings(): ReactElement {
-  const { Section, Row, Toggle } = api.ui.settings
+  const { Section, Row, Toggle, SelectField } = api.ui.settings
   const store = useStoreData()
   const settings = store.settings
   const keyInput = React.useRef<HTMLInputElement>(null)
   const folderInput = React.useRef<HTMLInputElement>(null)
-  const regionInput = React.useRef<HTMLInputElement>(null)
   const [busy, setBusy] = React.useState(false)
   const [message, setMessage] = React.useState<{ text: string; error: boolean } | null>(null)
   const [replacing, setReplacing] = React.useState(false)
@@ -62,12 +62,12 @@ export function Settings(): ReactElement {
     if (folderInput.current) folderInput.current.value = value
     if (value !== settings.libraryPath) void api.settings.set('libraryPath', value)
   }
-  const commitRegion = (): void => {
-    const raw = regionInput.current?.value ?? ''
-    const value = normalizeRegion(raw)
-    if (regionInput.current) regionInput.current.value = value
-    if (value !== settings.region) void api.settings.set('region', value)
-  }
+  const language = useLanguage()
+  const regionOptions = React.useMemo(() => {
+    const codes: string[] = [...REGIONS]
+    if (!codes.includes(settings.region)) codes.push(settings.region)
+    return codes.map((code) => ({ value: code, label: regionName(code) })).sort((a, b) => a.label.localeCompare(b.label, language))
+  }, [settings.region, language])
   const status = store.credential === 'ok' ? uiText('settings.key.stateOk') : store.credential === 'unreadable' ? uiText('settings.key.stateUnreadable') : store.credential === 'checking' ? uiText('grid.loading') : uiText('settings.key.stateAbsent')
   const library = store.library
 
@@ -109,7 +109,7 @@ export function Settings(): ReactElement {
         </div>
         {message && <p className={message.error ? 'settings-path-error cn-settings-message' : 'cn-settings-message'} role={message.error ? 'alert' : 'status'}>{message.text}</p>}
         <Row title={uiText('settings.region.title')} description={uiText('settings.region.description')}>
-          <input ref={regionInput} className="cn-settings-input cn-settings-region" defaultValue={settings.region} maxLength={2} aria-label={uiText('settings.region.title')} onBlur={commitRegion} onKeyDown={(event) => { if (event.key === 'Enter') commitRegion() }} />
+          <SelectField className="cn-settings-region" value={settings.region} options={regionOptions} ariaLabel={uiText('settings.region.title')} onChange={(value) => { if (value !== settings.region) void api.settings.set('region', value) }} />
         </Row>
         <Row title={uiText('settings.includeAdult.title')} description={uiText('settings.includeAdult.description')}>
           <Toggle checked={settings.includeAdult} label={uiText('settings.includeAdult.title')} onChange={(checked) => void api.settings.set('includeAdult', checked)} />

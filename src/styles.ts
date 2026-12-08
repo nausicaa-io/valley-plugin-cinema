@@ -227,13 +227,40 @@ export const CSS = `
 .cn-modal-footer { display:flex; justify-content:flex-end; gap:8px; }
 .cn-modal-hint { margin:0; font-size:var(--smaller-font-size); word-break:break-all; }
 .cn-modal-error { margin:0; color:var(--text-error, var(--color-red)); font-size:var(--small-font-size); }
-.cn-film-choice { cursor:default; }
-.cn-film-choice .cn-candidate-body { flex:1; }
-.cn-pick { display:flex; flex-direction:column; gap:8px; padding:10px; border:1px solid var(--border-light); border-radius:6px; }
-.cn-pick-head { display:flex; align-items:center; gap:8px; min-width:0; }
+.cn-film-choice { display:flex; align-items:center; gap:14px; padding:10px; border:1px solid var(--border-light); border-radius:6px; }
+.cn-film-choice .cn-candidate-art { width:56px; }
+.cn-film-choice .cn-candidate-title { font-size:var(--font-size, 14px); }
+.cn-film-choice .cn-candidate-overview { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; white-space:normal; line-height:1.4; }
+.cn-candidate-meta, .cn-candidate-year { color:var(--text-tertiary); font-size:var(--smaller-font-size); font-weight:400; }
+.cn-candidate-art { display:grid; place-items:center; color:var(--text-tertiary); }
+.cn-candidate-art > svg { width:16px; height:16px; }
+.cn-add-search { width:100%; }
+.cn-add-results { display:flex; flex-direction:column; gap:6px; min-height:136px; max-height:300px; overflow-y:auto; margin:0 -6px; padding:0 6px; }
+.cn-add-results .cn-field-label { padding:0 6px; }
+.cn-add-empty { margin:auto 0; padding:0 6px; font-size:var(--small-font-size); text-align:center; }
+.cn-candidate-skeleton { cursor:default; }
+.cn-candidate-skeleton:hover { background:none; }
 .cn-pick-size { flex:none; font-size:var(--smaller-font-size); }
-.cn-drop { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px; border:1px dashed var(--border-color, var(--border-light)); border-radius:6px; color:var(--text-secondary); font-size:var(--small-font-size); }
-.cn-drop.over { border-color:var(--accent-color); background:var(--hover-bg); }
+.cn-attach-head { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:28px; }
+.cn-attach-filter { width:220px; }
+.cn-attach-list { display:flex; flex-direction:column; gap:2px; max-height:320px; overflow-y:auto; margin:0 -6px; padding:0 6px; }
+.cn-attach-row { display:flex; flex-direction:column; border-radius:6px; }
+.cn-attach-row.selected { background:var(--accent-tint-bg); }
+.cn-attach-line { display:flex; align-items:center; gap:10px; width:100%; min-width:0; height:36px; padding:0 8px; border:none; border-radius:6px; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+.cn-attach-line:hover:not(:disabled) { background:var(--hover-bg); }
+.cn-attach-row.selected .cn-attach-line:hover { background:none; }
+.cn-attach-line:disabled { cursor:default; opacity:.7; }
+.cn-attach-check { display:grid; place-items:center; flex:none; width:16px; height:16px; box-sizing:border-box; border:1px solid var(--border-medium); border-radius:4px; color:var(--accent-button-text, #fff); }
+.cn-attach-check svg { width:11px; height:11px; stroke-width:3; }
+.cn-attach-row.selected .cn-attach-check { border-color:transparent; background:var(--accent-color); }
+.cn-attach-row.attached .cn-attach-check { border-color:transparent; background:var(--container-color-light); color:var(--text-secondary); }
+.cn-attach-owner { flex:none; max-width:40%; overflow:hidden; color:var(--text-secondary); font-size:var(--smaller-font-size); text-overflow:ellipsis; white-space:nowrap; }
+.cn-attach-owner.none { color:var(--text-tertiary); font-style:italic; }
+.cn-attach-details { padding:2px 8px 10px 34px; }
+.cn-attach-foot { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.cn-link-btn { display:inline-flex; flex:none; align-items:center; gap:6px; padding:2px 4px; border:none; border-radius:var(--radius-sm); background:none; color:var(--text-secondary); font:inherit; font-size:var(--smaller-font-size); cursor:pointer; }
+.cn-link-btn:hover { background:var(--hover-bg); color:var(--title-color); }
+.cn-link-btn svg { width:13px; height:13px; }
 .cn-file-play, .cn-file-reveal { display:grid; place-items:center; width:26px; height:26px; flex:none; padding:0; border:none; border-radius:var(--radius-sm); background:none; color:var(--text-secondary); cursor:pointer; }
 .cn-file-play:hover, .cn-file-reveal:hover { background:var(--hover-bg); color:var(--title-color); }
 .cn-file-play svg { width:13px; height:13px; }
@@ -275,7 +302,7 @@ export const CSS = `
 .cn-settings-key-saved { display:flex; flex:1; min-width:0; height:28px; box-sizing:border-box; align-items:center; gap:7px; padding:0 8px; border:1px solid var(--border-subtle, var(--border-medium)); border-radius:var(--radius-sm); color:var(--text-color); font-size:var(--small-font-size); }
 .cn-settings-key-saved svg { flex:none; width:14px; height:14px; color:var(--tint-green-text); }
 .cn-settings-key-dots { overflow:hidden; color:var(--text-tertiary); letter-spacing:1px; white-space:nowrap; }
-.cn-settings-region { width:56px; text-align:center; text-transform:uppercase; }
+.cn-settings-region { width:240px; }
 .cn-settings-folder { width:260px; }
 .cn-settings-button { flex:none; height:28px; padding:0 12px; border:1px solid var(--border-medium); border-radius:var(--radius-sm); background:transparent; color:var(--text-color); font:inherit; font-size:var(--small-font-size); cursor:pointer; }
 .cn-settings-button:hover { background:var(--hover-bg); }

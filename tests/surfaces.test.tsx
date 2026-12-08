@@ -115,27 +115,25 @@ describe('Cinema page', () => {
     expect(store.isListed({ media: 'movie', id: 45745 })).toBe(true)
   })
 
-  it('adds downloaded files to the open film with + and keeps their language, without the file sorter', async () => {
+  it('attaches a file the library folder already holds to the open film, keeps its language and never copies it (8 Dec)', async () => {
     const { mock, store } = setup()
-    const importDropped = vi.spyOn(mock.api.files, 'importDropped').mockImplementation(async (files, options) => files.map((file) => `${options?.folder}/${file.name}`))
+    const importDropped = vi.spyOn(mock.api.files, 'importDropped')
     await waitFor(() => expect(store.state.matches['movie:sintel:2010']).toBeTruthy())
     store.navigation.reset('main', { page: 'title', media: 'movie', id: 45745 })
     render(<Page navigation={navigation} />)
     expect(await screen.findByText('Dragon.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Add downloaded film' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Attach files to a film' }))
     expect(await screen.findByText('Change')).toBeInTheDocument()
-    const input = document.querySelector('input[type="file"]') as HTMLInputElement
-    const german = new File(['x'], 'Sintel.German.1080p.mkv')
-    Object.defineProperty(input, 'files', { configurable: true, value: [german, new File(['y'], 'notes.txt')] })
-    fireEvent.change(input)
-    expect(await screen.findByText('Sintel.German.1080p.mkv')).toBeInTheDocument()
-    expect(screen.getByText('Only video files can be added.')).toBeInTheDocument()
+    expect(screen.getByText('Attached')).toBeInTheDocument()
+    expect(screen.queryByText('Pioneer One S01E01.mkv')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Choose files/ })).toBeNull()
+    fireEvent.click(screen.getByText('Home Video (2023).mp4'))
     fireEvent.change(screen.getAllByRole('combobox', { name: 'Language' }).at(-1)!, { target: { value: 'de' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
-    const folder = `${ROOT}/Movies/Sintel (2010)`
-    await waitFor(() => expect(importDropped).toHaveBeenCalledWith([german], { folder }))
-    await waitFor(() => expect(store.state.files[`${folder}/Sintel.German.1080p.mkv`]).toMatchObject({ language: 'de', title: { key: 'movie:sintel:2010', title: 'Sintel', year: 2010 } }))
+    fireEvent.click(screen.getByRole('button', { name: 'Attach' }))
+    const path = `${ROOT}/Home Video (2023).mp4`
+    await waitFor(() => expect(store.state.files[path]).toMatchObject({ language: 'de', title: { key: 'movie:sintel:2010', title: 'Sintel', year: 2010 } }))
     expect(store.state.matches['movie:sintel:2010']).toMatchObject({ id: 45745, manual: true })
+    expect(importDropped).not.toHaveBeenCalled()
   })
 
   it('lists a series’ episodes and plays the ones the library holds', async () => {

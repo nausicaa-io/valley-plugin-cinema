@@ -56,7 +56,7 @@
         "labelKey": "settings.region.title",
         "type": "text",
         "default": "CH",
-        "description": "Two-letter country code for release dates, cinema listings and age ratings.",
+        "description": "Country for release dates, cinema listings, where to watch and age ratings.",
         "descriptionKey": "settings.region.description"
       },
       {

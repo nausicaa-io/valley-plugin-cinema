@@ -37,6 +37,11 @@ export function languageName(code: string): string {
   try { return new Intl.DisplayNames([api.ui.language()], { type: 'language' }).of(code) ?? code } catch { return code }
 }
 
+export function regionName(code: string): string {
+  if (!code) return ''
+  try { return new Intl.DisplayNames([api.ui.language()], { type: 'region' }).of(code) ?? code } catch { return code }
+}
+
 /** TMDB's department names are English; the known ones are translated, others shown as TMDB names them. */
 export const DEPARTMENTS = ['Acting', 'Directing', 'Writing', 'Production', 'Camera', 'Editing', 'Sound', 'Art', 'Costume & Make-Up', 'Visual Effects', 'Crew', 'Lighting', 'Creator']
 export function departmentLabel(department: string): string {

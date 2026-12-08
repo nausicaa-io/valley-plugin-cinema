@@ -223,16 +223,8 @@ export class CinemaStore {
 
   // ---- downloaded files ------------------------------------------------------
 
-  /** The realm folder files added to a film go to: `<library>/Movies/<Title (Year)>`, or null without a library folder. */
-  downloadFolder(card: Pick<TitleCard, 'title' | 'year'>): string | null {
-    const root = normalizeFolder(this.settings.libraryPath)
-    if (!root) return null
-    const name = card.title.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/^[\s.]+|[\s.]+$/g, '').replace(/\s+/g, ' ').slice(0, 120) || 'Film'
-    return `${root}/Movies/${name}${card.year ? ` (${card.year})` : ''}`
-  }
-
-  /** Files just copied into the library become this film's, with what the user said about each (1 Dec). */
-  addDownloads(card: TitleCard, added: ReadonlyArray<{ path: string; info: Omit<FileInfo, 'title'> }>): void {
+  /** Library files the user attached to this film become its own, with what the user said about each (8 Dec: nothing is copied). */
+  attachFiles(card: TitleCard, added: ReadonlyArray<{ path: string; info: Omit<FileInfo, 'title'> }>): void {
     if (!added.length) return
     const year = card.year ? Number(card.year) : null
     const key = movieKey(card.title, year, normalizeKey)

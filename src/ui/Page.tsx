@@ -15,8 +15,8 @@ import { PersonPage } from './PersonPage'
 import { EpisodePage } from './EpisodePage'
 import { TrailerOverlay } from './Trailer'
 import { episodeCode } from './format'
-import { Bookmark, Clapper, Download, Film, Folder, Home, Play, Plus, Search, Settings, Tv, User, X } from './icons'
-import { AddDownloadDialog } from './Downloads'
+import { Bookmark, Clapper, Download, Film, Folder, Home, Paperclip, Play, Search, Settings, Tv, User, X } from './icons'
+import { AttachFilesDialog } from './Downloads'
 
 const SEARCH_DELAY_MS = 300
 
@@ -108,9 +108,9 @@ function PageHeader({ title, icon, onHome, onAdd, query, onQuery, placeholder }:
         </button>
       ) : (
         <>
-          {/* + beside search (1 Dec): add downloaded film files to a film. */}
+          {/* Beside search (8 Dec): attach files the library folder already holds to a film; Cinema never adds files. */}
           <button type="button" className="cn-header-btn cn-header-add-btn" title={uiText('downloads.title')} aria-label={uiText('downloads.title')} onClick={onAdd}>
-            <Plus />
+            <Paperclip />
           </button>
           <button type="button" className="cn-header-btn cn-header-search-btn" title={placeholder} aria-label={placeholder} onClick={() => setOpen(true)}>
             <Search />
@@ -482,7 +482,7 @@ export function Page({ instanceId: rawInstance, navigation }: MainWorkspaceViewP
         <RouteView key={routeKey} route={route} instanceId={instanceId} onTitle={setDetailTitle} />
       </div>
       <TrailerOverlay instanceId={instanceId} />
-      {adding && <AddDownloadDialog instanceId={instanceId} onClose={() => setAdding(false)} />}
+      {adding && <AttachFilesDialog instanceId={instanceId} onClose={() => setAdding(false)} />}
     </div>
   )
 }

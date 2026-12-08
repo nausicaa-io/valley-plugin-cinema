@@ -54,7 +54,7 @@ export type Async<T> = { status: 'loading' } | { status: 'ready'; value: T } | {
 
 const LOADING: Async<never> = { status: 'loading' }
 
-function useLanguage(): string {
+export function useLanguage(): string {
   const [language, setLanguage] = React.useState(() => api.ui.language())
   React.useEffect(() => api.ui.onLanguageChanged(() => setLanguage(api.ui.language())), [])
   return language

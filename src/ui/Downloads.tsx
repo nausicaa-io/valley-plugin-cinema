@@ -1,17 +1,17 @@
-import type { ReactElement, DragEvent as ReactDragEvent } from 'react'
+import type { ReactElement } from 'react'
 import { React, api } from '../runtime'
 import { plural, uiText } from '../localization'
 import { currentStore, type CinemaStore } from '../data/store'
-import { toPage, type TitleCard } from '../model/tmdb'
-import { isVideo } from '../model/filename'
-import { LANGUAGES, pairImported } from '../model/downloads'
+import { detailQuery, toDetail, toPage, type TitleCard } from '../model/tmdb'
+import { titleAndYear } from '../model/filename'
+import { LANGUAGES } from '../model/downloads'
 import type { FileInfo, SavedTitle } from '../model/state'
-import type { LocalFile } from '../model/library'
+import type { LocalFile, LocalItem } from '../model/library'
 import { useImage } from '../data/images'
-import { useAsync, useStoreValue } from './hooks'
+import { useAsync, useStoreValue, useTmdbValue } from './hooks'
 import { Button, fileLabel, playFile } from './parts'
 import { formatSize, languageName } from './format'
-import { Check, Download, Folder, Play, Plus, Search, Settings, Tag, X } from './icons'
+import { Check, Film, Folder, Paperclip, Play, Search, Settings, Tag } from './icons'
 
 type Details = Omit<FileInfo, 'title'>
 const EMPTY_DETAILS: Details = { language: '', subtitles: '', note: '' }
@@ -118,9 +118,13 @@ function startingFilm(store: CinemaStore, instanceId: string): TitleCard | null 
 function FilmChoice({ card, onChange }: { card: TitleCard; onChange: () => void }): ReactElement {
   const url = useImage({ tmdb: card.poster, size: 'w92' })
   return (
-    <div className="cn-candidate chosen cn-film-choice">
-      <span className="cn-candidate-art">{url ? <img src={url} alt="" draggable={false} /> : null}</span>
-      <span className="cn-candidate-body"><span className="cn-candidate-title">{card.title}{card.year ? ` (${card.year})` : ''}</span></span>
+    <div className="cn-film-choice">
+      <span className="cn-candidate-art">{url ? <img src={url} alt="" draggable={false} /> : <Film />}</span>
+      <span className="cn-candidate-body">
+        <span className="cn-candidate-title">{card.title}</span>
+        <span className="cn-candidate-meta">{[card.year, card.rating ? `★ ${card.rating.toFixed(1)}` : ''].filter(Boolean).join(' · ')}</span>
+        {card.overview && <span className="cn-candidate-overview">{card.overview}</span>}
+      </span>
       <Button onClick={onChange}>{uiText('downloads.changeFilm')}</Button>
     </div>
   )
@@ -130,81 +134,134 @@ function FilmResult({ card, onPick }: { card: TitleCard; onPick: () => void }): 
   const url = useImage({ tmdb: card.poster, size: 'w92' })
   return (
     <button type="button" className="cn-candidate" onClick={onPick}>
-      <span className="cn-candidate-art">{url ? <img src={url} alt="" draggable={false} /> : null}</span>
+      <span className="cn-candidate-art">{url ? <img src={url} alt="" draggable={false} /> : <Film />}</span>
       <span className="cn-candidate-body">
-        <span className="cn-candidate-title">{card.title}{card.year ? ` (${card.year})` : ''}</span>
+        <span className="cn-candidate-title">{card.title}{card.year ? <span className="cn-candidate-year"> {card.year}</span> : null}</span>
         {card.overview && <span className="cn-candidate-overview">{card.overview}</span>}
       </span>
     </button>
   )
 }
 
-interface Picked { id: number; file: File; details: Details }
+const SEARCH_DELAY_MS = 300
+const FILTER_FROM = 8
 
-let nextPick = 1
+/** A typed "Title 1999" becomes the search text and the year TMDB is asked to prefer. */
+function searchTerms(text: string): { query: string; year: number | null } {
+  const { title, year } = titleAndYear(text.trim())
+  return { query: title || text.trim(), year }
+}
+
+interface Candidate { file: LocalFile; item: LocalItem; owner: string | null }
+
+/** Every film file the library folder holds, with the film it belongs to now (its match, else none). */
+function candidates(store: CinemaStore, items: readonly LocalItem[]): Candidate[] {
+  return items.filter((item) => item.kind === 'movie').flatMap((item) => {
+    const match = store.match(item)
+    const owner = match ? `${match.title}${match.year ? ` (${match.year})` : ''}` : null
+    return item.files.map((file) => ({ file, item, owner }))
+  })
+}
+
+function CandidateRow({ entry, attached, selected, details, original, onToggle, onDetails }: {
+  entry: Candidate
+  attached: boolean
+  selected: boolean
+  details: Details | undefined
+  original: string
+  onToggle: () => void
+  onDetails: (next: Details) => void
+}): ReactElement {
+  const name = entry.file.path.slice(entry.file.path.lastIndexOf('/') + 1)
+  return (
+    <div className={`cn-attach-row${selected ? ' selected' : ''}${attached ? ' attached' : ''}`}>
+      <button type="button" className="cn-attach-line" onClick={onToggle} disabled={attached} aria-pressed={attached || selected} title={entry.file.path}>
+        <span className="cn-attach-check" aria-hidden="true">{attached || selected ? <Check /> : null}</span>
+        <span className="cn-file-name">{name}</span>
+        <span className={`cn-attach-owner${entry.owner ? '' : ' none'}`}>{attached ? uiText('downloads.attached') : entry.owner ?? uiText('downloads.unidentified')}</span>
+        {entry.file.size !== null && <span className="cn-muted cn-pick-size">{formatSize(entry.file.size)}</span>}
+      </button>
+      {selected && details && <div className="cn-attach-details"><DetailsFields value={details} original={original} onChange={onDetails} /></div>}
+    </div>
+  )
+}
 
 /**
- * + in the page header (1 Dec): pick a film, add one or more downloaded video
- * files with their audio language, subtitles and a note. The files are copied
- * into the library folder (`<library>/Movies/<Title (Year)>`), never sorted
- * into the realm's other folders; the originals stay where they were.
+ * + in the page header (8 Dec): Cinema never adds, copies or moves a file.
+ * Downloads go into the library folder by hand; here the user picks a film and
+ * attaches files that folder already holds, each with its audio language,
+ * subtitles and a note. `assignFiles` then files them under that film whatever
+ * their names say.
  */
-export function AddDownloadDialog({ instanceId, onClose }: { instanceId: string; onClose: () => void }): ReactElement {
+export function AttachFilesDialog({ instanceId, onClose }: { instanceId: string; onClose: () => void }): ReactElement {
   const store = currentStore()
-  const [credential, includeAdult, libraryPath] = useStoreValue((value) => [value.credential, value.settings.includeAdult, value.settings.libraryPath] as const, (a, b) => a.every((entry, index) => entry === b[index]))
+  const [credential, includeAdult, libraryPath, myList, region, library, matches] = useStoreValue((value) => [value.credential, value.settings.includeAdult, value.settings.libraryPath, value.state.myList, value.settings.region, value.library, value.state.matches] as const, (a, b) => a.every((entry, index) => entry === b[index]))
   const [film, setFilm] = React.useState<TitleCard | null>(() => startingFilm(store, instanceId))
   const [draft, setDraft] = React.useState('')
   const [query, setQuery] = React.useState('')
-  const [picked, setPicked] = React.useState<Picked[]>([])
-  const [dragging, setDragging] = React.useState(false)
-  const [busy, setBusy] = React.useState(false)
-  const [error, setError] = React.useState('')
-  const input = React.useRef<HTMLInputElement>(null)
-  const results = useAsync(!film && credential === 'ok' && query.trim() ? `add:${query}` : null, async () => toPage(await store.tmdb.get('search/movie', { query: query.trim(), include_adult: includeAdult }), 'movie').results.slice(0, 8))
-  const folder = film ? store.downloadFolder(film) : null
-  const original = film && 'originalLanguage' in film ? String((film as { originalLanguage?: string }).originalLanguage ?? '') : ''
+  const [filter, setFilter] = React.useState('')
+  const [selected, setSelected] = React.useState<ReadonlyMap<string, Details>>(new Map())
+  React.useEffect(() => {
+    if (draft === query) return
+    const timer = setTimeout(() => setQuery(draft), SEARCH_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [draft, query])
+  const terms = searchTerms(query)
+  const results = useAsync(!film && credential === 'ok' && terms.query ? `attach:${terms.query}|${terms.year ?? ''}|${includeAdult}` : null, async () => {
+    const found = toPage(await store.tmdb.get('search/movie', { query: terms.query, year: terms.year ?? undefined, include_adult: includeAdult }), 'movie').results
+    if (found.length || terms.year === null) return found.slice(0, 8)
+    return toPage(await store.tmdb.get('search/movie', { query: terms.query, include_adult: includeAdult }), 'movie').results.slice(0, 8)
+  })
+  const suggestions = React.useMemo(() => myList.filter((entry) => entry.media === 'movie').slice(0, 4).map(asCard), [myList])
+  const language = useTmdbValue(film && credential === 'ok' ? `movie/${film.id}|${region}` : null, `movie/${film?.id ?? 0}`, detailQuery('movie'), (raw) => toDetail(raw, 'movie', region)?.originalLanguage ?? '')
+  const original = film && language.status === 'ready' ? language.value : ''
+  React.useEffect(() => {
+    if (!original) return
+    setSelected((current) => new Map([...current].map(([path, details]) => [path, details.language ? details : { ...details, language: original }])))
+  }, [original])
 
-  const addFiles = (files: readonly File[]): void => {
-    const videos = files.filter((file) => isVideo(file.name))
-    setError(videos.length < files.length ? uiText('downloads.notVideo') : '')
-    if (!videos.length) return
-    setPicked((current) => [...current, ...videos.map((file) => ({ id: nextPick++, file, details: { ...EMPTY_DETAILS, language: original } }))])
-  }
-  const onDrop = (event: ReactDragEvent): void => {
-    event.preventDefault()
-    setDragging(false)
-    addFiles(Array.from(event.dataTransfer.files ?? []))
-  }
-  const submit = async (): Promise<void> => {
-    if (!film || !folder || !picked.length || busy) return
-    setBusy(true)
-    setError('')
-    try {
-      const created = await api.files.importDropped(picked.map((entry) => entry.file), { folder })
-      const paths = pairImported(picked.map((entry) => entry.file.name), created)
-      const added = picked.flatMap((entry, index) => (paths[index] ? [{ path: paths[index]!, info: entry.details }] : []))
-      if (!added.length) { setError(uiText('downloads.nothingAdded')); return }
-      store.addDownloads(film, added)
-      onClose()
-      store.go({ page: 'title', media: 'movie', id: film.id }, { instanceId })
-    } catch {
-      setError(uiText('downloads.failed'))
-    } finally {
-      setBusy(false)
+  const filmItem = film ? store.localFor('movie', film.id) : undefined
+  const all = React.useMemo(() => candidates(store, library.items), [store, library, matches])
+  const rows = React.useMemo(() => {
+    const needle = filter.trim().toLocaleLowerCase()
+    const shown = needle ? all.filter((entry) => entry.file.path.toLocaleLowerCase().includes(needle) || (entry.owner ?? '').toLocaleLowerCase().includes(needle)) : all
+    const rank = (entry: Candidate): number => (entry.item === filmItem ? 0 : entry.owner === null ? 1 : 2)
+    return [...shown].sort((a, b) => rank(a) - rank(b) || b.file.mtimeMs - a.file.mtimeMs)
+  }, [all, filter, filmItem])
+
+  const toggle = (entry: Candidate): void => {
+    const next = new Map(selected)
+    if (next.has(entry.file.path)) next.delete(entry.file.path)
+    else {
+      const info = store.fileInfo(entry.file.path)
+      next.set(entry.file.path, { language: info?.language || original, subtitles: info?.subtitles ?? '', note: info?.note ?? '' })
+      if (!film && !draft.trim()) {
+        const text = entry.item.year ? `${entry.item.title} ${entry.item.year}` : entry.item.title
+        setDraft(text)
+        setQuery(text)
+      }
     }
+    setSelected(next)
   }
+  const submit = (): void => {
+    if (!film || !selected.size) return
+    store.attachFiles(film, [...selected].map(([path, info]) => ({ path, info })))
+    onClose()
+    store.go({ page: 'title', media: 'movie', id: film.id }, { instanceId })
+  }
+  const folder = libraryPath.trim()
 
   const footer = (
     <div className="cn-modal-footer">
       <Button onClick={onClose}>{uiText('downloads.cancel')}</Button>
-      <Button primary icon={<Download />} disabled={!film || !folder || !picked.length || busy} onClick={() => { void submit() }}>
-        {busy ? uiText('downloads.adding') : picked.length > 1 ? plural('downloads.addFiles', picked.length) : uiText('downloads.add')}
+      <Button primary icon={<Paperclip />} disabled={!film || !selected.size} onClick={submit}>
+        {selected.size > 1 ? plural('downloads.attachFiles', selected.size) : uiText('downloads.attach')}
       </Button>
     </div>
   )
 
   return (
-    <api.ui.Modal title={uiText('downloads.title')} size="medium" onClose={() => { if (!busy) onClose() }} footer={footer} bodyClassName="cn-modal-body">
+    <api.ui.Modal title={uiText('downloads.title')} size="medium" onClose={onClose} footer={footer} bodyClassName="cn-modal-body">
       <section className="cn-modal-section">
         <h3 className="cn-modal-heading">{uiText('downloads.film')}</h3>
         {film ? <FilmChoice card={film} onChange={() => { setFilm(null); setDraft(''); setQuery('') }} /> : credential !== 'ok' ? (
@@ -214,47 +271,61 @@ export function AddDownloadDialog({ instanceId, onClose }: { instanceId: string;
           </div>
         ) : (
           <>
-            <div className="cn-identify-search">
-              <div className="search-field">
-                <Search className="search-field-icon" />
-                <input className="search-field-input" autoFocus value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') setQuery(draft) }} aria-label={uiText('downloads.searchFilm')} placeholder={uiText('downloads.searchFilm')} />
-              </div>
-              <Button icon={<Search />} onClick={() => setQuery(draft)}>{uiText('local.search')}</Button>
+            <div className="search-field cn-add-search">
+              <Search className="search-field-icon" />
+              <input className="search-field-input" autoFocus value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { setQuery(draft); if (draft === query && results.status === 'ready' && results.value[0]) setFilm(results.value[0]) } }} aria-label={uiText('downloads.searchFilm')} placeholder={uiText('downloads.searchFilm')} />
             </div>
-            {results.status === 'loading' && <api.ui.ContentLoader compact label={uiText('grid.loading')} />}
-            {results.status === 'error' && <p className="cn-muted">{uiText('error.generic')}</p>}
-            {results.status === 'ready' && (results.value.length
-              ? <div className="cn-candidates">{results.value.map((card) => <FilmResult key={card.id} card={card} onPick={() => setFilm(card)} />)}</div>
-              : <p className="cn-muted">{uiText('search.none')}</p>)}
+            <div className="cn-add-results">
+              {!terms.query ? (
+                suggestions.length ? (
+                  <>
+                    <span className="cn-field-label">{uiText('downloads.fromMyList')}</span>
+                    <div className="cn-candidates">{suggestions.map((card) => <FilmResult key={card.id} card={card} onPick={() => setFilm(card)} />)}</div>
+                  </>
+                ) : <p className="cn-muted cn-add-empty">{uiText('downloads.searchHint')}</p>
+              ) : results.status === 'loading' ? (
+                <div className="cn-candidates" aria-busy="true">{[0, 1, 2].map((index) => <div key={index} className="cn-candidate cn-candidate-skeleton"><span className="cn-candidate-art cn-pending" /><span className="cn-candidate-body"><span className="cn-skel" style={{ width: '40%', height: 12 }} /><span className="cn-skel" style={{ width: '85%', height: 10, marginTop: 4 }} /></span></div>)}</div>
+              ) : results.status === 'error' ? <p className="cn-muted cn-add-empty">{uiText('error.generic')}</p>
+                : results.value.length
+                  ? <div className="cn-candidates">{results.value.map((card) => <FilmResult key={card.id} card={card} onPick={() => setFilm(card)} />)}</div>
+                  : <p className="cn-muted cn-add-empty">{uiText('search.none')}</p>}
+            </div>
           </>
         )}
       </section>
       <section className="cn-modal-section">
-        <h3 className="cn-modal-heading">{uiText('downloads.files')}</h3>
-        {picked.map((entry) => (
-          <div key={entry.id} className="cn-pick">
-            <div className="cn-pick-head">
-              <span className="cn-file-name" title={entry.file.name}>{entry.file.name}</span>
-              <span className="cn-muted cn-pick-size">{formatSize(entry.file.size)}</span>
-              <button type="button" className="cn-file-play" title={uiText('downloads.remove')} aria-label={uiText('downloads.remove')} onClick={() => setPicked((current) => current.filter((other) => other.id !== entry.id))}><X /></button>
+        <div className="cn-attach-head">
+          <h3 className="cn-modal-heading">{uiText('downloads.files')}</h3>
+          {all.length > FILTER_FROM && (
+            <div className="search-field cn-attach-filter">
+              <Search className="search-field-icon" />
+              <input className="search-field-input" value={filter} onChange={(event) => setFilter(event.target.value)} aria-label={uiText('downloads.filter')} placeholder={uiText('downloads.filter')} />
             </div>
-            <DetailsFields value={entry.details} original={original} onChange={(details) => setPicked((current) => current.map((other) => (other.id === entry.id ? { ...other, details } : other)))} />
-          </div>
-        ))}
-        <div
-          className={`cn-drop${dragging ? ' over' : ''}`}
-          onDragOver={(event) => { event.preventDefault(); setDragging(true) }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={onDrop}
-        >
-          <span>{picked.length ? uiText('downloads.dropMore') : uiText('downloads.drop')}</span>
-          <Button icon={<Plus />} onClick={() => input.current?.click()}>{uiText('downloads.choose')}</Button>
-          <input ref={input} type="file" multiple hidden accept="video/*,.mkv,.avi,.m4v,.webm,.mov,.mp4" onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
+          )}
         </div>
-        {film && (folder
-          ? <p className="cn-muted cn-modal-hint">{uiText('downloads.copiedTo', { folder })}</p>
-          : <p className="cn-muted cn-modal-hint">{libraryPath.trim() ? '' : uiText('library.noFolderDescription')}</p>)}
-        {error && <p className="cn-modal-error" role="alert">{error}</p>}
+        {!folder ? <p className="cn-muted">{uiText('library.noFolderDescription')}</p> : all.length ? (
+          <div className="cn-attach-list">
+            {rows.map((entry) => (
+              <CandidateRow
+                key={entry.file.path}
+                entry={entry}
+                attached={entry.item === filmItem}
+                selected={selected.has(entry.file.path)}
+                details={selected.get(entry.file.path)}
+                original={original}
+                onToggle={() => toggle(entry)}
+                onDetails={(details) => setSelected(new Map(selected).set(entry.file.path, details))}
+              />
+            ))}
+            {!rows.length && <p className="cn-muted cn-add-empty">{uiText('search.none')}</p>}
+          </div>
+        ) : <p className="cn-muted cn-add-empty">{uiText('downloads.noFiles')}</p>}
+        {folder && (
+          <div className="cn-attach-foot">
+            <span className="cn-muted cn-modal-hint">{uiText('downloads.libraryHint', { folder })}</span>
+            <button type="button" className="cn-link-btn" onClick={() => api.workspace.revealInFiles(folder)}><Folder />{uiText('downloads.showFolder')}</button>
+          </div>
+        )}
       </section>
     </api.ui.Modal>
   )

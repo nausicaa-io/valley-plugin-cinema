@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createMockValleyApi } from '@valley/plugin-testkit'
 import { register } from '../src/index'
-import { DEFAULT_SETTINGS, normalizeSettings } from '../src/model/settings'
+import { DEFAULT_SETTINGS, REGIONS, normalizeSettings } from '../src/model/settings'
 import { BROWSE_SHELVES, HOME_SHELVES } from '../src/ui/shelves'
 import { FOOTER_ITEMS } from '../src/ui/footer'
 
@@ -75,6 +75,13 @@ describe('package declarations', () => {
       expect(catalogs.en[field.descriptionKey], field.key).toBeTruthy()
     }
   })
+
+  it('offers every region by its name, the default among them (8 Dec)', () => {
+    expect(new Set(REGIONS).size).toBe(REGIONS.length)
+    expect(REGIONS).toContain(DEFAULT_SETTINGS.region)
+    const names = new Intl.DisplayNames(['en'], { type: 'region' })
+    for (const code of REGIONS) expect(names.of(code), code).not.toBe(code)
+  })
 })
 
 describe('locale catalogs', () => {
@@ -92,7 +99,7 @@ describe('locale catalogs', () => {
     expect(catalogs.en['manifest.name']).toBe(manifest.name)
     expect(catalogs.en['manifest.description']).toBe(manifest.description)
     expect(catalogs.de['nav.myList']).toBe('Meine Liste')
-    expect(catalogs.de['settings.region.description']).toContain('Ländercode')
+    expect(catalogs.de['settings.region.description']).toContain('Land für')
   })
 
   it('has an English text for every key the code asks for', () => {
