@@ -3,7 +3,7 @@ import { React, api } from '../runtime'
 import { uiText } from '../localization'
 import { normalizeFolder } from '../model/library'
 import { REGIONS } from '../model/settings'
-import { regionName } from './format'
+import { labelOrder, regionName } from './format'
 import { useLanguage, useStoreData } from './hooks'
 
 type SaveResult = { ok: true } | { ok: false; reason: 'invalid' | 'rejected' | 'network' }
@@ -66,7 +66,8 @@ export function Settings(): ReactElement {
   const regionOptions = React.useMemo(() => {
     const codes: string[] = [...REGIONS]
     if (!codes.includes(settings.region)) codes.push(settings.region)
-    return codes.map((code) => ({ value: code, label: regionName(code) })).sort((a, b) => a.label.localeCompare(b.label, language))
+    const order = labelOrder()
+    return codes.map((code) => ({ value: code, label: regionName(code) })).sort((a, b) => order.compare(a.label, b.label))
   }, [settings.region, language])
   const status = store.credential === 'ok' ? uiText('settings.key.stateOk') : store.credential === 'unreadable' ? uiText('settings.key.stateUnreadable') : store.credential === 'checking' ? uiText('grid.loading') : uiText('settings.key.stateAbsent')
   const library = store.library

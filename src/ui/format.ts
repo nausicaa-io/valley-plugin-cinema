@@ -1,10 +1,28 @@
 import { api } from '../runtime'
 import { uiText } from '../localization'
 
+/** One `Intl` object per kind and language, instead of a new one for every value. */
+const formatters = new Map<string, unknown>()
+function formatter<T>(key: string, make: (language: string) => T): T {
+  const language = api.ui.language()
+  const id = `${key}|${language}`
+  let value = formatters.get(id) as T | undefined
+  if (value === undefined) {
+    value = make(language)
+    formatters.set(id, value)
+  }
+  return value
+}
+
+/** Sorts labels as `localeCompare(…, language)` does, with one collator. */
+export function labelOrder(): Intl.Collator {
+  return formatter('collator', (language) => new Intl.Collator(language))
+}
+
 export function formatDate(iso: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return ''
   try {
-    return new Intl.DateTimeFormat(api.ui.language(), { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`))
+    return formatter('date', (language) => new Intl.DateTimeFormat(language, { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' })).format(new Date(`${iso}T00:00:00Z`))
   } catch {
     return iso
   }
@@ -13,14 +31,14 @@ export function formatDate(iso: string): string {
 export function formatMoney(value: number | null): string {
   if (!value) return ''
   try {
-    return new Intl.NumberFormat(api.ui.language(), { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value)
+    return formatter('money', (language) => new Intl.NumberFormat(language, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })).format(value)
   } catch {
     return `$${value}`
   }
 }
 
 export function formatNumber(value: number): string {
-  try { return new Intl.NumberFormat(api.ui.language()).format(value) } catch { return String(value) }
+  try { return formatter('number', (language) => new Intl.NumberFormat(language)).format(value) } catch { return String(value) }
 }
 
 export function formatSize(bytes: number): string {
@@ -34,12 +52,12 @@ export function formatSize(bytes: number): string {
 
 export function languageName(code: string): string {
   if (!code) return ''
-  try { return new Intl.DisplayNames([api.ui.language()], { type: 'language' }).of(code) ?? code } catch { return code }
+  try { return formatter('language', (language) => new Intl.DisplayNames([language], { type: 'language' })).of(code) ?? code } catch { return code }
 }
 
 export function regionName(code: string): string {
   if (!code) return ''
-  try { return new Intl.DisplayNames([api.ui.language()], { type: 'region' }).of(code) ?? code } catch { return code }
+  try { return formatter('region', (language) => new Intl.DisplayNames([language], { type: 'region' })).of(code) ?? code } catch { return code }
 }
 
 /** TMDB's department names are English; the known ones are translated, others shown as TMDB names them. */

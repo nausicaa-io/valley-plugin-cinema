@@ -8,6 +8,8 @@ import { disposeStore, getStore } from '../src/data/store'
 import { Page } from '../src/ui/Page'
 import { Panel } from '../src/ui/Panel'
 import { Settings } from '../src/ui/Settings'
+import { AttachFilesDialog } from '../src/ui/Downloads'
+import { IDLE_STEP } from '../src/ui/parts'
 import { registerSurfaces } from '../src/ui/surfaces'
 
 const ROOT = '.archive/entertainment'
@@ -134,6 +136,41 @@ describe('Cinema page', () => {
     await waitFor(() => expect(store.state.files[path]).toMatchObject({ language: 'de', title: { key: 'movie:sintel:2010', title: 'Sintel', year: 2010 } }))
     expect(store.state.matches['movie:sintel:2010']).toMatchObject({ id: 45745, manual: true })
     expect(importDropped).not.toHaveBeenCalled()
+  })
+
+  it('draws a long file list in view first and the rest while idle, at the same height, and keeps picks while filtering (8 Dec)', async () => {
+    const films = Array.from({ length: 100 }, (_, index) => ({ relPath: `${ROOT}/Movies/Film ${index} (2001)/Film ${index} (2001).mkv`, title: `Film ${index}`, kind: 'file', mtimeMs: index, size: 1000 }))
+    mock = createMockValleyApi({ manifest: { id: 'cinema', indexState: 'scoped' }, indexEntries: films as never, settings: { libraryPath: ROOT }, overrides: { backend: { call: vi.fn(async (method: string) => (method === 'tmdb.state' ? { state: 'absent' } : null)) } } as never })
+    initRuntime(mock.api)
+    initLocalization(mock.api)
+    const store = getStore(mock.api)
+    await waitFor(() => expect(store.library.items.length).toBe(100))
+    const idle: Array<() => void> = []
+    Object.assign(window, { requestIdleCallback: (callback: () => void) => idle.push(callback), cancelIdleCallback: () => {} })
+    try {
+      const view = render(<AttachFilesDialog instanceId="main" onClose={() => {}} />)
+      const rows = () => view.container.querySelectorAll('.cn-attach-row')
+      const rest = () => view.container.querySelector<HTMLElement>('.cn-attach-rest')
+      expect(rows()).toHaveLength(40)
+      expect(rest()?.style.height).toBe(`${60 * 38 - 2}px`)
+      expect(rows()[0].textContent).toContain('Film 99 (2001).mkv')
+      act(() => { idle.shift()!() })
+      expect(rows()).toHaveLength(40 + IDLE_STEP)
+      while (idle.length) act(() => { idle.shift()!() })
+      expect(rows()).toHaveLength(100)
+      expect(rest()).toBeNull()
+      fireEvent.click(screen.getByText('Film 42 (2001).mkv'))
+      expect(screen.getByText('Film 42 (2001).mkv').closest('.cn-attach-row')).toHaveClass('checked', 'open')
+      fireEvent.change(screen.getByRole('textbox', { name: 'Filter files' }), { target: { value: 'film 4' } })
+      expect(rows()).toHaveLength(11)
+      fireEvent.change(screen.getByRole('textbox', { name: 'Filter files' }), { target: { value: '' } })
+      expect(screen.getByText('Film 42 (2001).mkv').closest('.cn-attach-row')).toHaveClass('checked', 'open')
+      fireEvent.click(screen.getByText('Film 42 (2001).mkv'))
+      expect(screen.getByText('Film 42 (2001).mkv').closest('.cn-attach-row')).not.toHaveClass('checked')
+    } finally {
+      Reflect.deleteProperty(window, 'requestIdleCallback')
+      Reflect.deleteProperty(window, 'cancelIdleCallback')
+    }
   })
 
   it('lists a series’ episodes and plays the ones the library holds', async () => {

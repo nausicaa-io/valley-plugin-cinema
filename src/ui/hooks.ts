@@ -27,10 +27,10 @@ export function useStoreValue<T>(select: (store: CinemaStore) => T, equal: (a: T
  * `React.memo` for a component defined at module level: the host's React is
  * bound in `register`, after modules load, so the memo is made on first use.
  */
-export function lazyMemo<P extends object>(component: (props: P) => ReactElement | null): (props: P) => ReactElement {
+export function lazyMemo<P extends object>(component: (props: P) => ReactElement | null, equal?: (previous: P, next: P) => boolean): (props: P) => ReactElement {
   let memoized: ComponentType<P> | null = null
   const Memo = (props: P): ReactElement => {
-    memoized ??= React.memo(component) as unknown as ComponentType<P>
+    memoized ??= React.memo(component, equal) as unknown as ComponentType<P>
     return React.createElement(memoized, props)
   }
   Memo.displayName = component.name

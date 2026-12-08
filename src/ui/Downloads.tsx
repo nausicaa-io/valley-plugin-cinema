@@ -8,16 +8,26 @@ import { LANGUAGES } from '../model/downloads'
 import type { FileInfo, SavedTitle } from '../model/state'
 import type { LocalFile, LocalItem } from '../model/library'
 import { useImage } from '../data/images'
-import { useAsync, useStoreValue, useTmdbValue } from './hooks'
-import { Button, fileLabel, playFile } from './parts'
-import { formatSize, languageName } from './format'
+import { lazyMemo, useAsync, useStoreValue, useTmdbValue } from './hooks'
+import { Button, fileLabel, playFile, useDrawn } from './parts'
+import { formatSize, labelOrder, languageName } from './format'
 import { Check, Film, Folder, Paperclip, Play, Search, Settings, Tag } from './icons'
 
 type Details = Omit<FileInfo, 'title'>
 
-function languageOptions(none: string, extra?: string): Array<{ value: string; label: string }> {
-  const codes = [...LANGUAGES, ...(extra && !(LANGUAGES as readonly string[]).includes(extra) ? [extra] : [])]
-  const named = codes.map((code) => ({ value: code, label: languageName(code) })).sort((a, b) => a.label.localeCompare(b.label, api.ui.language()))
+type Option = { value: string; label: string }
+/** The named, sorted languages per UI language and extra code: built once instead of on every draw. */
+const namedLanguages = new Map<string, Option[]>()
+
+function languageOptions(none: string, extra?: string): Option[] {
+  const key = `${api.ui.language()}|${extra ?? ''}`
+  let named = namedLanguages.get(key)
+  if (!named) {
+    const codes = [...LANGUAGES, ...(extra && !(LANGUAGES as readonly string[]).includes(extra) ? [extra] : [])]
+    const order = labelOrder()
+    named = codes.map((code) => ({ value: code, label: languageName(code) })).sort((a, b) => order.compare(a.label, b.label))
+    namedLanguages.set(key, named)
+  }
   return [{ value: '', label: none }, ...named]
 }
 
@@ -151,18 +161,19 @@ function searchTerms(text: string): { query: string; year: number | null } {
   return { query: title || text.trim(), year }
 }
 
-interface Candidate { file: LocalFile; item: LocalItem; owner: string | null }
+interface Candidate { file: LocalFile; item: LocalItem; owner: string | null; path: string; ownerText: string }
 
 /** Every film file the library folder holds, with the film it belongs to now (its match, else none). */
 function candidates(store: CinemaStore, items: readonly LocalItem[]): Candidate[] {
   return items.filter((item) => item.kind === 'movie').flatMap((item) => {
     const match = store.match(item)
     const owner = match ? `${match.title}${match.year ? ` (${match.year})` : ''}` : null
-    return item.files.map((file) => ({ file, item, owner }))
+    const ownerText = (owner ?? '').toLocaleLowerCase()
+    return item.files.map((file) => ({ file, item, owner, path: file.path.toLocaleLowerCase(), ownerText }))
   })
 }
 
-function CandidateRow({ entry, attached, locked, selected, open, details, original, onToggle, onOpen, onDetails }: {
+interface CandidateRowProps {
   entry: Candidate
   attached: boolean
   /** Attached because its own name points to the film: it cannot be detached here, only described. */
@@ -172,10 +183,17 @@ function CandidateRow({ entry, attached, locked, selected, open, details, origin
   open: boolean
   details: Details | undefined
   original: string
-  onToggle: () => void
-  onOpen: () => void
-  onDetails: (next: Details) => void
-}): ReactElement {
+  onToggle: (entry: Candidate) => void
+  onOpen: (entry: Candidate) => void
+  onDetails: (entry: Candidate, next: Details) => void
+}
+
+const sameDetails = (a: Details | undefined, b: Details | undefined): boolean => a === b || (!!a && !!b && a.language === b.language && a.subtitles === b.subtitles && a.note === b.note)
+const sameRow = (a: CandidateRowProps, b: CandidateRowProps): boolean => a.entry === b.entry && a.attached === b.attached && a.locked === b.locked && a.selected === b.selected && a.open === b.open && a.original === b.original
+  && a.onToggle === b.onToggle && a.onOpen === b.onOpen && a.onDetails === b.onDetails && sameDetails(a.details, b.details)
+
+/** One library file in the attach dialog; drawn again only when its own props change, not on every keystroke (8 Dec). */
+const CandidateRow = lazyMemo(function CandidateRow({ entry, attached, locked, selected, open, details, original, onToggle, onOpen, onDetails }: CandidateRowProps): ReactElement {
   const name = entry.file.path.slice(entry.file.path.lastIndexOf('/') + 1)
   const owner = attached ? uiText(selected ? 'downloads.attached' : 'downloads.willDetach') : entry.owner ?? uiText('downloads.unidentified')
   const tip = open ? '' : entry.file.path
@@ -190,21 +208,52 @@ function CandidateRow({ entry, attached, locked, selected, open, details, origin
     <div className={`cn-attach-row${selected ? ' checked' : ''}${open ? ' open' : ''}${locked ? ' locked' : ''}`}>
       {attached ? (
         <div className="cn-attach-line split">
-          <button type="button" className="cn-attach-tick" onClick={onToggle} disabled={locked} aria-pressed={selected} aria-label={`${uiText(selected ? 'downloads.detach' : 'downloads.attach')}: ${name}`}>
+          <button type="button" className="cn-attach-tick" onClick={() => onToggle(entry)} disabled={locked} aria-pressed={selected} aria-label={`${uiText(selected ? 'downloads.detach' : 'downloads.attach')}: ${name}`}>
             <span className="cn-attach-check" aria-hidden="true">{selected ? <Check /> : null}</span>
           </button>
-          <button type="button" className="cn-attach-open" onClick={onOpen} aria-expanded={open} title={tip} data-tooltip={tip}>
+          <button type="button" className="cn-attach-open" onClick={() => onOpen(entry)} aria-expanded={open} title={tip} data-tooltip={tip}>
             {body}
             <span className="cn-attach-edit" aria-hidden="true"><Tag /></span>
           </button>
         </div>
       ) : (
-        <button type="button" className="cn-attach-line" onClick={onToggle} aria-pressed={selected} title={tip} data-tooltip={tip}>
+        <button type="button" className="cn-attach-line" onClick={() => onToggle(entry)} aria-pressed={selected} title={tip} data-tooltip={tip}>
           <span className="cn-attach-check" aria-hidden="true">{selected ? <Check /> : null}</span>
           {body}
         </button>
       )}
-      {open && details && <div className="cn-attach-details"><DetailsFields value={details} original={original} onChange={onDetails} /></div>}
+      {open && details && <div className="cn-attach-details"><DetailsFields value={details} original={original} onChange={(next) => onDetails(entry, next)} /></div>}
+    </div>
+  )
+}, sameRow)
+
+/** Rows a long file list draws at once; the rest wait behind one spacer of their height and are drawn while idle (8 Dec). */
+const LIST_WINDOW = 40
+
+/** The attach dialog's file list: the rows in view first, the rest while the frame is idle, at the same scroll height. */
+function CandidateList({ count, children }: { count: number; children: (index: number) => ReactElement }): ReactElement {
+  const list = React.useRef<HTMLDivElement>(null)
+  const [shown, grow] = useDrawn(count, LIST_WINDOW, () => list.current?.ownerDocument.defaultView)
+  const [size, setSize] = React.useState({ row: 36, gap: 2 })
+  const measure = React.useCallback(() => {
+    const element = list.current
+    const view = element?.ownerDocument.defaultView
+    if (!element || !view) return
+    const row = element.querySelector('.cn-attach-line')?.getBoundingClientRect().height ?? 0
+    const gap = parseFloat(view.getComputedStyle(element).rowGap) || 0
+    if (row > 0) setSize((current) => (current.row === row && current.gap === gap ? current : { row, gap }))
+    // Rows stay drawn once reached, and one list height below the visible ones.
+    grow(Math.ceil((element.scrollTop + element.clientHeight * 2) / ((row || 36) + gap)) + 1)
+  }, [grow])
+  React.useLayoutEffect(() => { if (count > LIST_WINDOW) measure() }, [count > LIST_WINDOW, measure])
+  const rest = count - Math.min(shown, count)
+  const rows: ReactElement[] = []
+  for (let index = 0; index < count - rest; index++) rows.push(children(index))
+  return (
+    <div className="cn-attach-list" ref={list} onScroll={rest > 0 ? measure : undefined}>
+      {rows}
+      {rest > 0 && <div className="cn-attach-rest" aria-hidden="true" style={{ height: rest * (size.row + size.gap) - size.gap }} />}
+      {!count && <p className="cn-muted cn-add-empty">{uiText('search.none')}</p>}
     </div>
   )
 }
@@ -255,12 +304,16 @@ export function AttachFilesDialog({ instanceId, onClose }: { instanceId: string;
   const all = React.useMemo(() => candidates(store, library.items), [store, library, matches])
   const rows = React.useMemo(() => {
     const needle = filter.trim().toLocaleLowerCase()
-    const shown = needle ? all.filter((entry) => entry.file.path.toLocaleLowerCase().includes(needle) || (entry.owner ?? '').toLocaleLowerCase().includes(needle)) : all
+    const shown = needle ? all.filter((entry) => entry.path.includes(needle) || entry.ownerText.includes(needle)) : all
     const rank = (entry: Candidate): number => (entry.item === filmItem ? 0 : entry.owner === null ? 1 : 2)
     return [...shown].sort((a, b) => rank(a) - rank(b) || b.file.mtimeMs - a.file.mtimeMs)
   }, [all, filter, filmItem])
 
-  const toggle = (entry: Candidate): void => {
+  /** The handlers below read the latest render's values, so they stay the same functions and rows skip redraws. */
+  const latest = React.useRef({ filmItem, kept, selected, original, film, draft })
+  latest.current = { filmItem, kept, selected, original, film, draft }
+  const toggle = React.useCallback((entry: Candidate): void => {
+    const { filmItem, kept, selected, original, film, draft } = latest.current
     if (entry.item === filmItem) {
       const next = new Map(kept)
       if (next.get(entry.file.path) === null) next.delete(entry.file.path)
@@ -280,7 +333,10 @@ export function AttachFilesDialog({ instanceId, onClose }: { instanceId: string;
       }
     }
     setSelected(next)
-  }
+  }, [store])
+  const openAttached = React.useCallback((entry: Candidate) => setOpened((current) => (current === entry.file.path ? null : entry.file.path)), [])
+  const describeAttached = React.useCallback((entry: Candidate, details: Details) => setKept((current) => new Map(current).set(entry.file.path, details)), [])
+  const describePicked = React.useCallback((entry: Candidate, details: Details) => setSelected((current) => new Map(current).set(entry.file.path, details)), [])
   const changed = [...kept].flatMap(([path, info]) => (info ? [{ path, info }] : []))
   const detached = [...kept].flatMap(([path, info]) => (info ? [] : [path]))
   const submit = (): void => {
@@ -347,8 +403,9 @@ export function AttachFilesDialog({ instanceId, onClose }: { instanceId: string;
           )}
         </div>
         {!folder ? <p className="cn-muted">{uiText('library.noFolderDescription')}</p> : all.length ? (
-          <div className="cn-attach-list">
-            {rows.map((entry) => {
+          <CandidateList count={rows.length}>
+            {(index) => {
+              const entry = rows[index]
               const path = entry.file.path
               if (entry.item === filmItem && filmItem) {
                 const state = kept.get(path)
@@ -362,9 +419,9 @@ export function AttachFilesDialog({ instanceId, onClose }: { instanceId: string;
                     open={opened === path && state !== null}
                     details={state ?? savedDetails(path)}
                     original={original}
-                    onToggle={() => toggle(entry)}
-                    onOpen={() => setOpened(opened === path ? null : path)}
-                    onDetails={(details) => setKept(new Map(kept).set(path, details))}
+                    onToggle={toggle}
+                    onOpen={openAttached}
+                    onDetails={describeAttached}
                   />
                 )
               }
@@ -378,14 +435,13 @@ export function AttachFilesDialog({ instanceId, onClose }: { instanceId: string;
                   open={selected.has(path)}
                   details={selected.get(path)}
                   original={original}
-                  onToggle={() => toggle(entry)}
-                  onOpen={() => toggle(entry)}
-                  onDetails={(details) => setSelected(new Map(selected).set(path, details))}
+                  onToggle={toggle}
+                  onOpen={toggle}
+                  onDetails={describePicked}
                 />
               )
-            })}
-            {!rows.length && <p className="cn-muted cn-add-empty">{uiText('search.none')}</p>}
-          </div>
+            }}
+          </CandidateList>
         ) : <p className="cn-muted cn-add-empty">{uiText('downloads.noFiles')}</p>}
         {folder && (
           <div className="cn-attach-foot">

@@ -187,7 +187,7 @@ export const IDLE_STEP = 12
  * soon as scrolling reaches them, and the rest while the frame is idle, so
  * the page opens fast and scrolls as smoothly as with every card drawn.
  */
-function useDrawn(total: number, first: number, view: () => Window | null | undefined): [number, (reach: number) => void] {
+export function useDrawn(total: number, first: number, view: () => Window | null | undefined): [number, (reach: number) => void] {
   const [drawn, setDrawn] = React.useState(first)
   const grow = React.useCallback((reach: number) => setDrawn((current) => Math.max(current, reach)), [])
   React.useEffect(() => {

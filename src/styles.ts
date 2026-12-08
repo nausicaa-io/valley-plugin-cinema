@@ -246,6 +246,7 @@ export const CSS = `
 .cn-attach-filter { width:220px; }
 .cn-attach-list { display:flex; flex-direction:column; gap:2px; height:320px; overflow-y:auto; margin:0 -6px; padding:0 6px; }
 .cn-attach-row { display:flex; flex-direction:column; border-radius:6px; }
+.cn-attach-rest { flex:none; }
 .cn-attach-row.open { background:var(--accent-tint-bg); }
 .cn-attach-line { display:flex; align-items:center; gap:10px; width:100%; min-width:0; height:36px; padding:0 8px; border:none; border-radius:6px; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
 .cn-attach-line:hover { background:var(--hover-bg); }
