@@ -175,7 +175,7 @@ function CandidateRow({ entry, attached, selected, details, original, onToggle, 
   const name = entry.file.path.slice(entry.file.path.lastIndexOf('/') + 1)
   return (
     <div className={`cn-attach-row${selected ? ' selected' : ''}${attached ? ' attached' : ''}`}>
-      <button type="button" className="cn-attach-line" onClick={onToggle} disabled={attached} aria-pressed={attached || selected} title={entry.file.path}>
+      <button type="button" className="cn-attach-line" onClick={onToggle} disabled={attached} aria-pressed={attached || selected} title={selected ? '' : entry.file.path} data-tooltip={selected ? '' : entry.file.path}>
         <span className="cn-attach-check" aria-hidden="true">{attached || selected ? <Check /> : null}</span>
         <span className="cn-file-name">{name}</span>
         <span className={`cn-attach-owner${entry.owner ? '' : ' none'}`}>{attached ? uiText('downloads.attached') : entry.owner ?? uiText('downloads.unidentified')}</span>
@@ -264,6 +264,7 @@ export function AttachFilesDialog({ instanceId, onClose }: { instanceId: string;
     <api.ui.Modal title={uiText('downloads.title')} size="medium" onClose={onClose} footer={footer} bodyClassName="cn-modal-body">
       <section className="cn-modal-section">
         <h3 className="cn-modal-heading">{uiText('downloads.film')}</h3>
+        <div className="cn-attach-film">
         {film ? <FilmChoice card={film} onChange={() => { setFilm(null); setDraft(''); setQuery('') }} /> : credential !== 'ok' ? (
           <div className="cn-modal-note">
             <p className="cn-muted">{uiText('downloads.needsKey')}</p>
@@ -292,6 +293,7 @@ export function AttachFilesDialog({ instanceId, onClose }: { instanceId: string;
             </div>
           </>
         )}
+        </div>
       </section>
       <section className="cn-modal-section">
         <div className="cn-attach-head">
