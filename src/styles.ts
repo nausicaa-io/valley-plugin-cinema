@@ -246,15 +246,21 @@ export const CSS = `
 .cn-attach-filter { width:220px; }
 .cn-attach-list { display:flex; flex-direction:column; gap:2px; height:320px; overflow-y:auto; margin:0 -6px; padding:0 6px; }
 .cn-attach-row { display:flex; flex-direction:column; border-radius:6px; }
-.cn-attach-row.selected { background:var(--accent-tint-bg); }
+.cn-attach-row.open { background:var(--accent-tint-bg); }
 .cn-attach-line { display:flex; align-items:center; gap:10px; width:100%; min-width:0; height:36px; padding:0 8px; border:none; border-radius:6px; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
-.cn-attach-line:hover:not(:disabled) { background:var(--hover-bg); }
-.cn-attach-row.selected .cn-attach-line:hover { background:none; }
-.cn-attach-line:disabled { cursor:default; opacity:.7; }
+.cn-attach-line:hover { background:var(--hover-bg); }
+.cn-attach-row.open .cn-attach-line:hover { background:none; }
+.cn-attach-line.split { gap:0; padding:0 8px 0 0; cursor:default; }
+.cn-attach-tick { display:grid; place-items:center; flex:none; width:34px; height:36px; padding:0; border:none; background:none; cursor:pointer; }
+.cn-attach-tick:disabled { cursor:default; }
+.cn-attach-open { display:flex; align-items:center; gap:10px; flex:1; min-width:0; height:36px; padding:0; border:none; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+.cn-attach-edit { display:grid; place-items:center; flex:none; color:var(--text-tertiary); }
+.cn-attach-edit svg { width:14px; height:14px; }
+.cn-attach-row.open .cn-attach-edit, .cn-attach-open:hover .cn-attach-edit { color:var(--accent-color); }
 .cn-attach-check { display:grid; place-items:center; flex:none; width:16px; height:16px; box-sizing:border-box; border:1px solid var(--border-medium); border-radius:4px; color:var(--accent-button-text, #fff); }
 .cn-attach-check svg { width:11px; height:11px; stroke-width:3; }
-.cn-attach-row.selected .cn-attach-check { border-color:transparent; background:var(--accent-color); }
-.cn-attach-row.attached .cn-attach-check { border-color:transparent; background:var(--container-color-light); color:var(--text-secondary); }
+.cn-attach-row.checked .cn-attach-check { border-color:transparent; background:var(--accent-color); }
+.cn-attach-row.locked .cn-attach-check { border-color:transparent; background:var(--container-color-light); color:var(--text-secondary); }
 .cn-attach-owner { flex:none; max-width:40%; overflow:hidden; color:var(--text-secondary); font-size:var(--smaller-font-size); text-overflow:ellipsis; white-space:nowrap; }
 .cn-attach-owner.none { color:var(--text-tertiary); font-style:italic; }
 .cn-attach-details { padding:2px 8px 10px 34px; }

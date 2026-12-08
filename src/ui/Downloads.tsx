@@ -163,25 +163,49 @@ function candidates(store: CinemaStore, items: readonly LocalItem[]): Candidate[
   })
 }
 
-function CandidateRow({ entry, attached, selected, details, original, onToggle, onDetails }: {
+function CandidateRow({ entry, attached, locked, selected, open, details, original, onToggle, onOpen, onDetails }: {
   entry: Candidate
   attached: boolean
+  /** Attached because its own name points to the film: it cannot be detached here, only described. */
+  locked: boolean
   selected: boolean
+  /** Attached files open their fields on demand; a newly picked file shows them while picked. */
+  open: boolean
   details: Details | undefined
   original: string
   onToggle: () => void
+  onOpen: () => void
   onDetails: (next: Details) => void
 }): ReactElement {
   const name = entry.file.path.slice(entry.file.path.lastIndexOf('/') + 1)
+  const owner = attached ? uiText(selected ? 'downloads.attached' : 'downloads.willDetach') : entry.owner ?? uiText('downloads.unidentified')
+  const tip = open ? '' : entry.file.path
+  const body = (
+    <>
+      <span className="cn-file-name">{name}</span>
+      <span className={`cn-attach-owner${attached || entry.owner ? '' : ' none'}`}>{owner}</span>
+      {entry.file.size !== null && <span className="cn-muted cn-pick-size">{formatSize(entry.file.size)}</span>}
+    </>
+  )
   return (
-    <div className={`cn-attach-row${selected ? ' selected' : ''}${attached ? ' attached' : ''}`}>
-      <button type="button" className="cn-attach-line" onClick={onToggle} disabled={attached} aria-pressed={attached || selected} title={selected ? '' : entry.file.path} data-tooltip={selected ? '' : entry.file.path}>
-        <span className="cn-attach-check" aria-hidden="true">{attached || selected ? <Check /> : null}</span>
-        <span className="cn-file-name">{name}</span>
-        <span className={`cn-attach-owner${entry.owner ? '' : ' none'}`}>{attached ? uiText('downloads.attached') : entry.owner ?? uiText('downloads.unidentified')}</span>
-        {entry.file.size !== null && <span className="cn-muted cn-pick-size">{formatSize(entry.file.size)}</span>}
-      </button>
-      {selected && details && <div className="cn-attach-details"><DetailsFields value={details} original={original} onChange={onDetails} /></div>}
+    <div className={`cn-attach-row${selected ? ' checked' : ''}${open ? ' open' : ''}${locked ? ' locked' : ''}`}>
+      {attached ? (
+        <div className="cn-attach-line split">
+          <button type="button" className="cn-attach-tick" onClick={onToggle} disabled={locked} aria-pressed={selected} aria-label={`${uiText(selected ? 'downloads.detach' : 'downloads.attach')}: ${name}`}>
+            <span className="cn-attach-check" aria-hidden="true">{selected ? <Check /> : null}</span>
+          </button>
+          <button type="button" className="cn-attach-open" onClick={onOpen} aria-expanded={open} title={tip} data-tooltip={tip}>
+            {body}
+            <span className="cn-attach-edit" aria-hidden="true"><Tag /></span>
+          </button>
+        </div>
+      ) : (
+        <button type="button" className="cn-attach-line" onClick={onToggle} aria-pressed={selected} title={tip} data-tooltip={tip}>
+          <span className="cn-attach-check" aria-hidden="true">{selected ? <Check /> : null}</span>
+          {body}
+        </button>
+      )}
+      {open && details && <div className="cn-attach-details"><DetailsFields value={details} original={original} onChange={onDetails} /></div>}
     </div>
   )
 }
@@ -201,6 +225,9 @@ export function AttachFilesDialog({ instanceId, onClose }: { instanceId: string;
   const [query, setQuery] = React.useState('')
   const [filter, setFilter] = React.useState('')
   const [selected, setSelected] = React.useState<ReadonlyMap<string, Details>>(new Map())
+  /** Files already on the film: absent = unchanged, null = detach on save, details = changed. */
+  const [kept, setKept] = React.useState<ReadonlyMap<string, Details | null>>(new Map())
+  const [opened, setOpened] = React.useState<string | null>(null)
   React.useEffect(() => {
     if (draft === query) return
     const timer = setTimeout(() => setQuery(draft), SEARCH_DELAY_MS)
@@ -219,8 +246,13 @@ export function AttachFilesDialog({ instanceId, onClose }: { instanceId: string;
     if (!original) return
     setSelected((current) => new Map([...current].map(([path, details]) => [path, details.language ? details : { ...details, language: original }])))
   }, [original])
+  React.useEffect(() => { setKept(new Map()); setOpened(null) }, [film?.id])
 
   const filmItem = film ? store.localFor('movie', film.id) : undefined
+  const savedDetails = (path: string): Details => {
+    const info = store.fileInfo(path)
+    return { language: info?.language ?? '', subtitles: info?.subtitles ?? '', note: info?.note ?? '' }
+  }
   const all = React.useMemo(() => candidates(store, library.items), [store, library, matches])
   const rows = React.useMemo(() => {
     const needle = filter.trim().toLocaleLowerCase()
@@ -230,6 +262,13 @@ export function AttachFilesDialog({ instanceId, onClose }: { instanceId: string;
   }, [all, filter, filmItem])
 
   const toggle = (entry: Candidate): void => {
+    if (entry.item === filmItem) {
+      const next = new Map(kept)
+      if (next.get(entry.file.path) === null) next.delete(entry.file.path)
+      else next.set(entry.file.path, null)
+      setKept(next)
+      return
+    }
     const next = new Map(selected)
     if (next.has(entry.file.path)) next.delete(entry.file.path)
     else {
@@ -243,9 +282,12 @@ export function AttachFilesDialog({ instanceId, onClose }: { instanceId: string;
     }
     setSelected(next)
   }
+  const changed = [...kept].flatMap(([path, info]) => (info ? [{ path, info }] : []))
+  const detached = [...kept].flatMap(([path, info]) => (info ? [] : [path]))
   const submit = (): void => {
-    if (!film || !selected.size) return
-    store.attachFiles(film, [...selected].map(([path, info]) => ({ path, info })))
+    if (!film || !(selected.size || kept.size)) return
+    store.detachFiles(detached)
+    store.attachFiles(film, [...[...selected].map(([path, info]) => ({ path, info })), ...changed])
     onClose()
     store.go({ page: 'title', media: 'movie', id: film.id }, { instanceId })
   }
@@ -254,8 +296,8 @@ export function AttachFilesDialog({ instanceId, onClose }: { instanceId: string;
   const footer = (
     <div className="cn-modal-footer">
       <Button onClick={onClose}>{uiText('downloads.cancel')}</Button>
-      <Button primary icon={<Paperclip />} disabled={!film || !selected.size} onClick={submit}>
-        {selected.size > 1 ? plural('downloads.attachFiles', selected.size) : uiText('downloads.attach')}
+      <Button primary icon={selected.size || !kept.size ? <Paperclip /> : <Check />} disabled={!film || !(selected.size || kept.size)} onClick={submit}>
+        {selected.size > 1 ? plural('downloads.attachFiles', selected.size) : selected.size || !kept.size ? uiText('downloads.attach') : uiText('downloads.save')}
       </Button>
     </div>
   )
@@ -307,18 +349,42 @@ export function AttachFilesDialog({ instanceId, onClose }: { instanceId: string;
         </div>
         {!folder ? <p className="cn-muted">{uiText('library.noFolderDescription')}</p> : all.length ? (
           <div className="cn-attach-list">
-            {rows.map((entry) => (
-              <CandidateRow
-                key={entry.file.path}
-                entry={entry}
-                attached={entry.item === filmItem}
-                selected={selected.has(entry.file.path)}
-                details={selected.get(entry.file.path)}
-                original={original}
-                onToggle={() => toggle(entry)}
-                onDetails={(details) => setSelected(new Map(selected).set(entry.file.path, details))}
-              />
-            ))}
+            {rows.map((entry) => {
+              const path = entry.file.path
+              if (entry.item === filmItem && filmItem) {
+                const state = kept.get(path)
+                return (
+                  <CandidateRow
+                    key={path}
+                    entry={entry}
+                    attached
+                    locked={!store.detachable(path, filmItem.key)}
+                    selected={state !== null}
+                    open={opened === path && state !== null}
+                    details={state ?? savedDetails(path)}
+                    original={original}
+                    onToggle={() => toggle(entry)}
+                    onOpen={() => setOpened(opened === path ? null : path)}
+                    onDetails={(details) => setKept(new Map(kept).set(path, details))}
+                  />
+                )
+              }
+              return (
+                <CandidateRow
+                  key={path}
+                  entry={entry}
+                  attached={false}
+                  locked={false}
+                  selected={selected.has(path)}
+                  open={selected.has(path)}
+                  details={selected.get(path)}
+                  original={original}
+                  onToggle={() => toggle(entry)}
+                  onOpen={() => toggle(entry)}
+                  onDetails={(details) => setSelected(new Map(selected).set(path, details))}
+                />
+              )
+            })}
             {!rows.length && <p className="cn-muted cn-add-empty">{uiText('search.none')}</p>}
           </div>
         ) : <p className="cn-muted cn-add-empty">{uiText('downloads.noFiles')}</p>}

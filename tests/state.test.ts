@@ -41,6 +41,9 @@ describe('saved state', () => {
     })
     const cleared = withFileInfo(state, 'Lib/c.mkv', { language: '', subtitles: '', note: '' })
     expect(Object.keys(cleared.files)).toEqual(['Lib/Movies/Sintel (2010)/a.mkv'])
+    // Detaching drops only the film; language, subtitles and note stay.
+    const detached = withFileInfo(state, 'Lib/Movies/Sintel (2010)/a.mkv', { ...state.files['Lib/Movies/Sintel (2010)/a.mkv']!, title: undefined })
+    expect(detached.files['Lib/Movies/Sintel (2010)/a.mkv']).toEqual({ language: 'de', subtitles: 'en', note: '4K' })
     const remote = { ...state, files: { ...state.files, 'Lib/d.mkv': { language: 'it', subtitles: '', note: '' } } }
     const merged = mergeState(remote, cleared, false, new Set(), new Set(['Lib/c.mkv']))
     expect(Object.keys(merged.files).sort()).toEqual(['Lib/Movies/Sintel (2010)/a.mkv', 'Lib/d.mkv'])

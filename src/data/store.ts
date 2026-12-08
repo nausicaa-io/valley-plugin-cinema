@@ -235,6 +235,22 @@ export class CinemaStore {
     }, { files: added.map((entry) => entry.path), matchKeys: [key] })
   }
 
+  /** Attached files go back to the film their names point to; language, subtitles and note stay. */
+  detachFiles(paths: readonly string[]): void {
+    if (!paths.length) return
+    this.persistence.update((state) => {
+      let next = state
+      for (const path of paths) { const info = next.files[path]; if (info) next = withFileInfo(next, path, { ...info, title: undefined }) }
+      return next
+    }, { files: [...paths] })
+  }
+
+  /** True when the file joined this item by attaching, so detaching moves it away; false when its own name already points there. */
+  detachable(path: string, key: string): boolean {
+    if (this.state.files[path]?.title?.key !== key) return false
+    return !this.scanned.byKey.get(key)?.files.some((file) => file.path === path)
+  }
+
   fileInfo(path: string): FileInfo | undefined {
     return this.state.files[path]
   }
