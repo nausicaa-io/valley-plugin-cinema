@@ -226,7 +226,6 @@ export const CSS = `
 .cn-modal-note { display:flex; align-items:center; gap:12px; }
 .cn-modal-footer { display:flex; justify-content:flex-end; gap:8px; }
 .cn-modal-hint { margin:0; font-size:var(--smaller-font-size); word-break:break-all; }
-.cn-modal-error { margin:0; color:var(--text-error, var(--color-red)); font-size:var(--small-font-size); }
 .cn-film-choice { display:flex; align-items:center; gap:14px; padding:10px; border:1px solid var(--border-light); border-radius:6px; }
 .cn-film-choice .cn-candidate-art { width:56px; }
 .cn-film-choice .cn-candidate-title { font-size:var(--font-size, 14px); }

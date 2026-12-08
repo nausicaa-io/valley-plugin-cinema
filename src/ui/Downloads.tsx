@@ -14,7 +14,6 @@ import { formatSize, languageName } from './format'
 import { Check, Film, Folder, Paperclip, Play, Search, Settings, Tag } from './icons'
 
 type Details = Omit<FileInfo, 'title'>
-const EMPTY_DETAILS: Details = { language: '', subtitles: '', note: '' }
 
 function languageOptions(none: string, extra?: string): Array<{ value: string; label: string }> {
   const codes = [...LANGUAGES, ...(extra && !(LANGUAGES as readonly string[]).includes(extra) ? [extra] : [])]
