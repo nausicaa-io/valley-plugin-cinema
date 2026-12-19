@@ -1,0 +1,104 @@
+{
+  "realm": "preview",
+  "viewport": {
+    "width": 1600,
+    "height": 1000,
+    "deviceScaleFactor": 1
+  },
+  "themes": [
+    "dark",
+    "light"
+  ],
+  "shots": [
+    {
+      "name": "downloads",
+      "alt": "Downloads page with the newest film as a banner and shelves of the films and series in the library folder",
+      "steps": [
+        "key:Escape",
+        "eval:document.querySelectorAll('.tab-close').forEach(b=>b.click()),true",
+        "wait:800",
+        "side:cinema",
+        "close:left",
+        "cmd:cinema:show-library|{}",
+        "wait:4000",
+        "eval:document.querySelectorAll('.toast-stack button').forEach(b=>b.click()),true",
+        "wait:600"
+      ]
+    },
+    {
+      "name": "series",
+      "alt": "A series from the library folder with its poster as a banner and every episode file ready to play",
+      "steps": [
+        "key:Escape",
+        "eval:document.querySelectorAll('.tab-close').forEach(b=>b.click()),true",
+        "wait:800",
+        "side:cinema",
+        "close:left",
+        "cmd:cinema:show-library|{}",
+        "wait:2500",
+        "click:cinema|.cn-card|The Ferry Hours",
+        "wait:3000",
+        "click:cinema|.cn-section-title|Your files",
+        "eval:document.querySelectorAll('.toast-stack button').forEach(b=>b.click()),true",
+        "wait:600"
+      ]
+    },
+    {
+      "name": "versions",
+      "alt": "A film with two versions, each file tagged with its audio language, subtitles and a note",
+      "steps": [
+        "key:Escape",
+        "eval:document.querySelectorAll('.tab-close').forEach(b=>b.click()),true",
+        "wait:800",
+        "side:cinema",
+        "close:left",
+        "cmd:cinema:show-library|{}",
+        "wait:2500",
+        "click:cinema|.cn-card|A Kite for the",
+        "wait:2500",
+        "peval:cinema|(()=>{if(!document.querySelector('.cn-file.editing'))document.querySelector('.cn-file-reveal[aria-label=\"Language and note\"]').click();return !!document.querySelector('.cn-file.editing')})()",
+        "wait:1000",
+        "click:cinema|.cn-section-title|Identify",
+        "eval:document.querySelectorAll('.toast-stack button').forEach(b=>b.click()),true",
+        "wait:600"
+      ]
+    },
+    {
+      "name": "player",
+      "alt": "A film from the library playing in Valley's video viewer, opened with Play",
+      "steps": [
+        "key:Escape",
+        "eval:document.querySelectorAll('.tab-close').forEach(b=>b.click()),true",
+        "wait:800",
+        "side:cinema",
+        "close:left",
+        "cmd:cinema:show-library|{}",
+        "wait:2500",
+        "click:cinema|.cn-hero button|Play",
+        "wait:4000",
+        "eval:(()=>{const i=document.querySelector('input.asset-video-timeline');if(!i)return false;Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'2832');i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}));return true})()",
+        "wait:3000",
+        "eval:document.activeElement?.blur?.(),true",
+        "eval:document.querySelectorAll('.toast-stack button').forEach(b=>b.click()),true",
+        "wait:600"
+      ]
+    },
+    {
+      "name": "settings",
+      "alt": "Cinema settings with the TMDB key field, the region, adult titles and the library folder",
+      "steps": [
+        "key:Escape",
+        "eval:document.querySelectorAll('.tab-close').forEach(b=>b.click()),true",
+        "wait:800",
+        "side:cinema",
+        "close:left",
+        "cmd:cinema:show-library|{}",
+        "wait:2500",
+        "trycmd:settings:open|{\"pageId\":\"plugin:cinema\"}",
+        "wait:4000",
+        "eval:document.querySelectorAll('.toast-stack button').forEach(b=>b.click()),true",
+        "wait:600"
+      ]
+    }
+  ]
+}
