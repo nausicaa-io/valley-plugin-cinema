@@ -1,5 +1,7 @@
 # Cinema
 
+## Your film and series library
+
 Play the films and series in your realm's library folder, keep a watchlist, and browse a catalogue of films, series and people in tabs beside your notes.
 
 ![Downloads page with the newest film as a banner and shelves of the films and series in the library folder](gallery/dark/downloads.png)
